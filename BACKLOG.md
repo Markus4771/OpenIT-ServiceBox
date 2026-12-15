@@ -82,3 +82,6 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-076 | Offen | Hoch | 0.2.7-dev | DHCP-Leases, sichere Konfigurationsübernahme, Bootloader-Aktualisierung, UEFI und Rettungsprofile |
 
 | OSB-077 | Teilweise implementiert | Hoch | 0.2.6.1-dev | Sichtbare Ergebnisse, tatsächlicher Dienststatus und konkrete Freigabefehler; Web-Start erneut testen |
+
+| OSB-078 | Teilweise implementiert | Hoch | 0.2.7-dev | Kompakte PXE-Dienstverwaltung und gefilterte DHCP-Lease-Übersicht; Praxistest offen |
+| OSB-079 | Offen | Hoch | 0.2.8-dev | Sichere Konfigurationsübernahme, Sicherung und Rettungssystemprofile |

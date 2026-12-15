@@ -1,5 +1,8 @@
 """Root-only, local Unix socket broker. No arbitrary commands or paths."""
 import json
+import re
+import stat
+import time
 import hashlib
 import ipaddress
 import sys
@@ -106,6 +109,54 @@ def verify_pxe(unit):
     if unit==PXE_UNITS[2]:
         checked(["/usr/bin/systemctl","is-active","--",PXE_UNITS[0]])
 
+# Read-only, fixed dnsmasq default lease file. Never follow a symlink.
+LEASE_FILE = Path("/var/lib/misc/dnsmasq.leases")
+
+def parse_leases(raw,network,now):
+    rows = []
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields)!=5:
+            continue
+        expiry,mac,address,host,_ = fields
+        try:
+            ip = ipaddress.IPv4Address(address)
+            expires = int(expiry)
+            if ip not in network or expires<0 or (expires and expires<=now):
+                continue
+        except ValueError:
+            continue
+        if not re.fullmatch(r"[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}",mac):
+            continue
+        rows.append({"ip":str(ip),"mac":mac.lower(),"host":host[:128] if host!="*" else "","expires":expires})
+        if len(rows)>=256:
+            break
+    return rows
+
+def pxe_leases():
+    # The approved network is authoritative, not arbitrary input from the web.
+    data = json.loads(root_file(approval_path("openit-pxe.service")))
+    if pxe_fingerprint("openit-pxe.service",data["address"])!=data["digest"]:
+        raise ValueError("PXE-Freigabe ist nicht mehr gültig")
+    plan = checked(["/usr/sbin/runuser","-u","openit-servicebox","--","/usr/bin/python3",APP,"boot-plan",data["address"]])
+    prefix = "# Test subnet: "
+    network = ipaddress.IPv4Network(next(line[len(prefix):] for line in plan.splitlines() if line.startswith(prefix)))
+    config = root_file(APPROVAL_DIR/"pxe.conf").decode()
+    if any(line.strip().startswith("dhcp-leasefile") for line in config.splitlines()):
+        raise ValueError("Abweichende Lease-Datei wird noch nicht unterstützt")
+    try:
+        fd = os.open(LEASE_FILE,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    except FileNotFoundError:
+        return {"ok":True,"message":"Keine Lease-Datei vorhanden.","leases":[]}
+    with os.fdopen(fd,"rb") as stream:
+        st = os.fstat(stream.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size>1048576:
+            raise ValueError("Lease-Datei ungültig oder zu groß")
+        raw = stream.read(1048577)
+    if len(raw)>1048576:
+        raise ValueError("Lease-Datei zu groß")
+    return {"ok":True,"message":"DHCP-Leases im freigegebenen PXE-Netz (keine Live-Erreichbarkeitsprüfung).","leases":parse_leases(raw.decode(errors="replace"),network,int(time.time()))[:64]}
+
 def command(action,target):
     if action=="install" and target in PACKAGES:
         return ["/usr/bin/apt-get","-y","--no-install-recommends","--no-remove","install",target]
@@ -118,6 +169,11 @@ def command(action,target):
     raise ValueError("Nicht freigegeben")
 
 def execute(action,target):
+    if action=="leases" and target=="openit-pxe.service":
+        try:
+            return pxe_leases()
+        except (ValueError,OSError,KeyError,StopIteration,subprocess.SubprocessError) as exc:
+            return {"ok":False,"message":error_detail(exc)}
     args = command(action,target)
     if not LOCK.acquire(blocking=False):
         return {"ok":False,"message":"Eine andere Aktion läuft bereits."}

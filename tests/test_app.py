@@ -205,3 +205,15 @@ class HelperTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertIn("Konfiguration geändert",result["message"])
             run.assert_not_called()
+
+    def test_parse_leases(self):
+        import helper, ipaddress
+        raw = "200 aa:bb:cc:dd:ee:ff 192.168.77.135 client *\n50 aa:bb:cc:dd:ee:01 192.168.77.136 expired *\n0 aa:bb:cc:dd:ee:02 192.168.0.10 outside *\ninvalid\n"
+        rows = helper.parse_leases(raw,ipaddress.IPv4Network("192.168.77.0/24"),100)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["ip"],"192.168.77.135")
+
+    def test_lease_view_escapes(self):
+        html = app.lease_view({"ok":True,"leases":[{"ip":"192.168.77.135","mac":"aa:bb:cc:dd:ee:ff","host":"<test>","expires":0}]})
+        self.assertIn("&lt;test&gt;",html)
+        self.assertIn("Unbegrenzt",html)

@@ -100,3 +100,6 @@ Update 0.2.5-dev auf bestehender AMD64-Testinstallation vom Nutzer bestätigt, B
 
 ## 0.2.6.1-dev: PXE-Diagnose
 Nach Dienstaktionen werden Ergebnis und tatsächlicher Status angezeigt; Sicherheitsprüfungsfehler erscheinen im Web und Helper-Journal. Die lokale Prüfung ohne Start ist `sudo python3 /opt/openit-servicebox/current/helper.py check-pxe openit-pxe.service`. Freigabeverfahren unverändert. Manueller Dienststart und DHCPACK auf AMD64 bestätigt, Web-Startfehler noch nicht eindeutig diagnostiziert.
+
+## 0.2.7-dev
+Kompakte PXE-Dienstkarten mit deutschen Bezeichnungen und einer gemeinsamen Sicherheitsbestätigung je Dienst für Start/Neustart. DHCP-Leases über den Helper lesend aus der dnsmasq-Standarddatei /var/lib/misc/dnsmasq.leases, nur nach gültiger lokaler PXE-Freigabe und Netzprüfung, gefiltert auf das PXE-Subnetz. Maximal 64 Einträge angezeigt; Leases sind keine Live-Erreichbarkeitsprüfung. Abweichende Lease-Dateien und ProxyDHCP ohne eigene Leases werden nicht unterstützt. Kein automatischer Dienststart, keine Web-Konfigurationsübernahme. Nutzer bestätigt Web-Start nach Setzen des Kontrollkästchens in 0.2.6.x.

@@ -361,7 +361,7 @@ def helper_request(action, target):
             s.connect(HELPER_SOCKET)
             s.sendall((json.dumps({"action":action,"target":target})+"\n").encode())
             with s.makefile("rb") as stream:
-                return json.loads(stream.readline(65536))
+                return json.loads(stream.readline(131072))
     except (OSError,ValueError):
         return {"ok":False,"message":"Helper nicht erreichbar oder Zeitlimit überschritten."}
 
@@ -716,17 +716,41 @@ def pxe_result(unit,action,result):
     heading = "Protokoll" if action=="journal" and ok else ("Aktion erfolgreich" if ok else "Aktion fehlgeschlagen")
     return '<section role="status"><h2 style="color:'+("#166534" if ok else "#991b1b")+'">'+heading+'</h2><p>'+esc(unit)+'</p><pre>'+esc(message)+'</pre><a href="/pxe">PXE-Verwaltung aktualisieren</a></section>'
 
+PXE_LABELS = {"openit-boot.service":"HTTP-Bootserver","openit-tftp.service":"Separater TFTP-Server","openit-pxe.service":"DHCP- und TFTP-Server"}
+
+def lease_view(result):
+    content = "<section><h2>DHCP-Clientübersicht</h2><p>"+esc(result.get("message","Keine Daten"))+"</p>"
+    if result.get("ok"):
+        rows = [("IP-Adresse","MAC-Adresse","Hostname","Lease gültig bis")]
+        for item in result.get("leases",[]):
+            expires = item["expires"]
+            rows.append((item["ip"],item["mac"],item["host"] or "–",time.strftime("%d.%m.%Y %H:%M:%S",time.localtime(expires)) if expires else "Unbegrenzt"))
+        content += table(rows) if len(rows)>1 else "<p>Keine aktiven Leases gefunden.</p>"
+    return content+"</section>"
+
 def pxe_controls(user,token):
-    rows = [r for r in service_inventory() if r[0] in PXE_UNITS]
-    content = "<section><h2>PXE-Dienstverwaltung</h2>"+table([("Dienst","Ladestatus","Aktiv","Detail","Autostart")]+rows)
-    content += "<p>Start/Neustart erfordern eine lokale root-Freigabe für die konkrete Konfiguration und erneute Netzprüfung. Keine automatische Aktivierung. Stoppen ist ohne Freigabe möglich.</p>"
+    rows = {r[0]:r for r in service_inventory() if r[0] in PXE_UNITS}
+    content = "<section><h2>PXE-Dienstverwaltung</h2><p>Start/Neustart benötigen die lokale root-Freigabe und die Bestätigung der tatsächlichen Netzisolation. Stoppen ist ohne Freigabe möglich.</p>"
+    for unit in PXE_UNITS:
+        row = rows.get(unit,(unit,"Unbekannt","Unbekannt","Unbekannt","Unbekannt"))
+        state = row[2]
+        color = "#166534" if state=="active" else "#991b1b" if state=="failed" else "#54657b"
+        content += '<div class="pxe-service"><div><strong>'+esc(PXE_LABELS[unit])+'</strong> <span style="color:'+color+'">'+esc({"active":"Aktiv","inactive":"Inaktiv","failed":"Fehler"}.get(state,state))+'</span><br><small>'+esc(unit)+' · Autostart: '+esc(row[4])+'</small></div>'
+        if user["role"]=="admin":
+            common = '<form class="pxe-actions" method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="service"><input type="hidden" name="unit" value="'+unit+'">'
+            content += common+'<label><input type="checkbox" name="confirm" value="yes" required> Netzisolation geprüft (Start/Neustart)</label>'
+            if state!="active":
+                content += '<button name="action" value="start">Starten</button>'
+            else:
+                content += '<button name="action" value="restart">Neu starten</button>'
+            content += '</form>'+common
+            if state!="inactive":
+                content += '<button name="action" value="stop">Stoppen</button>'
+            content += '<button name="action" value="journal">Protokoll</button></form>'
+        content += "</div>"
     if user["role"]=="admin":
-        for unit in PXE_UNITS:
-            content += "<h3>"+esc(unit)+"</h3>"
-            for action,label in (("start","Starten"),("stop","Stoppen"),("restart","Neu starten"),("journal","Protokoll anzeigen")):
-                confirm = '<label><input type="checkbox" name="confirm" value="yes" required> Netzisolation geprüft</label>' if action in ("start","restart") else ""
-                content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="service"><input type="hidden" name="unit" value="'+unit+'"><input type="hidden" name="action" value="'+action+'">'+confirm+'<button>'+label+'</button></form>'
-        content += '<h3>Konfigurationsvorschau</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="plan"><label>PXE-IP <input name="address" required></label><label>Modus <select name="mode"><option value="tftp">TFTP</option><option value="dhcp">DHCP</option><option value="proxy">ProxyDHCP</option></select></label><label>Pool von <input name="start"></label><label>Pool bis <input name="end"></label><button>Vorschau erstellen</button></form><p>Die Vorschau speichert keine Konfiguration.</p>'
+        content += '<h3>DHCP-Clients</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="leases"><button>DHCP-Leases anzeigen</button></form>'
+        content += '<h3>Konfigurationsvorschau</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="plan"><label>PXE-IP <input name="address" required placeholder="192.168.77.1"></label><label>Modus <select name="mode"><option value="tftp">TFTP</option><option value="dhcp">DHCP</option><option value="proxy">ProxyDHCP</option></select></label><label>Pool von <input name="start"></label><label>Pool bis <input name="end"></label><button>Vorschau erstellen</button></form><p>Die Vorschau speichert keine Konfiguration.</p>'
     return content+"</section>"
 
 def pxe_page(user,token):
@@ -803,7 +827,7 @@ section{background:white;border:1px solid #dce4ec;border-radius:12px;padding:24p
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px;border-bottom:1px solid #e3e8ef}
 input,button{padding:10px;font:inherit;border:1px solid #9aa8bb;border-radius:6px}
 button{background:#225899;color:white;cursor:pointer}label{display:block;margin:14px 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}small{color:#54657b}.login{max-width:440px;margin:60px auto}.login input{width:100%}"""
+.pxe-service{border-top:1px solid #dce4ec;padding:14px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center}.pxe-service>div{flex:1;min-width:220px}.pxe-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pxe-actions label{margin:0}.pxe-actions button{padding:7px 12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}small{color:#54657b}.login{max-width:440px;margin:60px auto}.login input{width:100%}"""
 
 def page(title, content, user=None, csrf=""):
     nav = "<nav><strong>OpenIT-ServiceBox</strong>"
@@ -988,6 +1012,10 @@ class Handler(BaseHTTPRequestHandler):
                         result = helper_request(action,unit)
                         audit(user["username"],action+(" OK" if result.get("ok") else " Fehler"),unit)
                         self.respond(200 if result.get("ok") else 503,page("PXE-Ergebnis",pxe_result(unit,action,result)+pxe_page(user,token),user,token_hash(token)))
+                        return
+                    elif value("operation")=="leases":
+                        result = helper_request("leases","openit-pxe.service")
+                        self.respond(200 if result.get("ok") else 503,page("DHCP-Leases",lease_view(result)+pxe_page(user,token),user,token_hash(token)))
                         return
                     elif value("operation")=="plan":
                         mode = value("mode")

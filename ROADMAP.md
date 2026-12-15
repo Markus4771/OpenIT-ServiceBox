@@ -15,3 +15,5 @@
 
 - 0.2.6-dev: PXE-Webdienstaktionen mit lokaler Freigabe, Status, Journal und Vorschau.
 - 0.2.7-dev: Konfigurationsverwaltung, Lease-Übersicht und Rettungsprofile.
+
+- 0.2.7-dev: kompakte PXE-Webverwaltung und lesende DHCP-Lease-Übersicht.

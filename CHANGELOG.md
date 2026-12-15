@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.7-dev
+- Kompakte PXE-Dienstkarten mit deutschen Bezeichnungen, Status und gemeinsamer Sicherheitsbestätigung je Dienst.
+- Lesende DHCP-Leases, gefiltert auf das lokal freigegebene PXE-Netz, keine Live-Erreichbarkeitsprüfung.
+- Web-Start in 0.2.6.x nach Setzen des Kontrollkästchens vom Nutzer bestätigt.
+
 ## 0.2.6.1-dev
 - Leere Ergebnisanzeige korrigiert, tatsächlichen Dienstzustand geprüft, Freigabefehler im Web und Journal sichtbar; lokale check-pxe-Diagnose ohne Start.
 - Web-Startursache noch nicht bestätigt; Freigabeprüfung unverändert.
