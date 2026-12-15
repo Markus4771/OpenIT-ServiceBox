@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.1-dev
+- Browserupload mit Fortschrittsanzeige, SHA256, Speicherreserve, Dateiverwaltung und Löschen inaktiver Bootprofile.
+- Keine automatische ISO-Aufbereitung oder DHCP/TFTP. Praxisprüfung offen.
+
 ## 0.2.0-dev
 - Lokale Bootbibliothek und ISO-Inventar, persistente Kernel/Initrd-Profile, Aktivierung, iPXE-Menüvorschau und Konsolenexport.
 - Manueller HTTP-Test dokumentiert. Keine DHCP/TFTP-Aktivierung, kein Browserupload und keine fertig getesteten Rettungssysteme.

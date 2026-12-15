@@ -20,6 +20,8 @@ import logging
 import socket
 import ipaddress
 import stat
+import threading
+import tempfile
 from contextlib import contextmanager
 
 VERSION = Path(__file__).with_name("VERSION").read_text().strip()
@@ -373,6 +375,73 @@ def software_page(user, token):
         rows.append("<tr><td>"+name+"</td><td>"+esc(status)+"</td><td>"+action+"</td></tr>")
     return "<h1>Softwarecenter</h1><section><p>Nur freigegebene Pakete aus den konfigurierten Debian-Quellen. DHCP, TFTP, Samba und andere Netzwerkdienste bleiben von der automatischen Installation ausgeschlossen.</p><table><tr><th>Paket</th><th>Version</th><th>Aktion</th></tr>"+"".join(rows)+"</table></section>"
 
+UPLOAD_LOCK = threading.RLock()
+MAX_BOOT_FILE = 16 * 1024**3
+MIN_FREE = 2 * 1024**3
+
+def valid_boot_name(name):
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",name)) and name.lower()!="menu.ipxe"
+
+def import_boot_stream(name,stream,size,expected=""):
+    if not valid_boot_name(name) or not 0<size<=MAX_BOOT_FILE:
+        raise ValueError("Dateiname oder Dateigroesse ungueltig")
+    if expected and not re.fullmatch(r"[a-fA-F0-9]{64}",expected):
+        raise ValueError("SHA256 ungueltig")
+    root = boot_root()
+    if not UPLOAD_LOCK.acquire(blocking=False):
+        raise ValueError("Ein Upload laeuft bereits")
+    tmp = None
+    try:
+        if (root/name).exists() or (root/name).is_symlink():
+            raise ValueError("Datei existiert bereits")
+        if shutil.disk_usage(root).free-size<MIN_FREE:
+            raise ValueError("Nicht genug Speicherplatz (2 GiB Reserve)")
+        digest = hashlib.sha256()
+        with tempfile.NamedTemporaryFile(dir=root,prefix=".upload-",delete=False) as out:
+            tmp = Path(out.name)
+            remaining = size
+            while remaining:
+                chunk = stream.read(min(1024*1024,remaining))
+                if not chunk:
+                    raise ValueError("Upload unvollstaendig")
+                out.write(chunk)
+                digest.update(chunk)
+                remaining -= len(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+        actual = digest.hexdigest()
+        if expected and not hmac.compare_digest(expected.lower(),actual):
+            raise ValueError("SHA256 stimmt nicht ueberein")
+        os.link(tmp,root/name)
+        return actual
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+        UPLOAD_LOCK.release()
+
+def boot_checksum(name):
+    with UPLOAD_LOCK:
+        with boot_file(name).open("rb") as stream:
+            return hashlib.file_digest(stream,"sha256").hexdigest()
+
+def delete_boot_file(name,actor):
+    if not valid_boot_name(name):
+        raise ValueError("Datei geschuetzt oder ungueltig")
+    with UPLOAD_LOCK:
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM boot_entries WHERE kernel=? OR initrd=?",(name,name)).fetchone():
+                raise ValueError("Datei wird von einem Bootprofil verwendet")
+            boot_file(name).unlink()
+    audit(actor,"Bootdatei geloescht",name)
+
+def delete_boot_profile(entry,actor):
+    with db() as c:
+        result = c.execute("DELETE FROM boot_entries WHERE id=? AND enabled=0",(entry,))
+        if result.rowcount!=1:
+            raise ValueError("Profil fehlt oder ist aktiv")
+    audit(actor,"Bootprofil geloescht",str(entry))
+
 def boot_root():
     return STATE / "boot-library"
 
@@ -393,12 +462,12 @@ def add_boot_entry(title,kernel,initrd,args,actor):
         raise ValueError("Ungültiger Titel")
     if len(args)>512 or not re.fullmatch(r"[A-Za-z0-9 /.,_:=+@%-]*",args):
         raise ValueError("Ungültige Kernelparameter")
-    for name in (kernel,initrd):
-        if name:
-            boot_file(name)
-    if not kernel or kernel.lower().endswith(".iso"):
+    if not kernel or any(name and name.lower().endswith((".iso",".ipxe")) for name in (kernel,initrd)):
         raise ValueError("Kernel erforderlich; ISO ist kein Kernel")
-    with db() as c:
+    with UPLOAD_LOCK, db() as c:
+        for name in (kernel,initrd):
+            if name:
+                boot_file(name)
         c.execute("INSERT INTO boot_entries(title,kernel,initrd,args) VALUES (?,?,?,?)",(title,kernel,initrd,args))
     audit(actor,"Bootprofil angelegt",title)
 
@@ -452,21 +521,57 @@ def boot_library():
             continue
     return result
 
+UPLOAD_JS = """
+document.getElementById('uploadbutton').addEventListener('click', function () {
+    const file = document.getElementById('bootfile').files[0];
+    const status = document.getElementById('uploadstatus');
+    const button = this;
+    if (!file) { status.textContent = 'Bitte Datei auswählen.'; return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(file.name)) {
+        status.textContent = 'Bitte Dateinamen ohne Leerzeichen oder Sonderzeichen verwenden.'; return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST','/boot-upload');
+    xhr.setRequestHeader('Content-Type','application/octet-stream');
+    xhr.setRequestHeader('X-CSRF-Token',document.getElementById('uploadcsrf').value);
+    xhr.setRequestHeader('X-Boot-Filename',file.name);
+    xhr.setRequestHeader('X-Boot-SHA256',document.getElementById('expected').value.trim());
+    xhr.upload.onprogress = e => { if(e.lengthComputable) document.getElementById('uploadprogress').value = 100*e.loaded/e.total; };
+    xhr.onload = () => { status.textContent = (xhr.status===200?'Erfolgreich. Seite neu laden. ':'Fehler: ')+xhr.responseText; button.disabled=false; };
+    xhr.onerror = () => { status.textContent='Verbindung unterbrochen.'; button.disabled=false; };
+    button.disabled=true;
+    status.textContent='Upload läuft ...';
+    xhr.send(file);
+});
+"""
+
 def pxe_page(user,token):
     rows = interfaces()
     roles = network_roles()
     files = boot_library()
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP aus. Bootdateien werden nur über einen separat manuell gestarteten HTTP-Testserver angeboten.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
+    usage = shutil.disk_usage(boot_root())
+    content += "<section><h2>Dateiverwaltung</h2><p>Freier Speicher: "+str(round(usage.free/1024**3,1))+" GiB. Uploadlimit 16 GiB, Mindestreserve 2 GiB.</p>"
+    if user["role"]=="admin":
+        content += '<p>Browserupload (Datei wird ohne Ausführung gespeichert):</p><input type="file" id="bootfile"><label>Erwartete SHA256 (optional) <input id="expected" maxlength="64"></label><button id="uploadbutton" type="button">Hochladen</button><progress id="uploadprogress" max="100" value="0"></progress><p id="uploadstatus"></p><input type="hidden" id="uploadcsrf" value="'+esc(token_hash(token))+'"><script src="/boot-upload.js" defer></script>'
+        for name,_,_ in files:
+            if name=="menu.ipxe":
+                continue
+            content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="checksum"><input type="hidden" name="name" value="'+esc(name)+'"><button>SHA256 berechnen</button> '+esc(name)+'</form>'
+            content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="delete-file"><input type="hidden" name="name" value="'+esc(name)+'"><label><input type="checkbox" name="confirm" value="yes" required> '+esc(name)+' endgültig löschen</label><button>Löschen</button></form>'
+    content += "</section>"
     content += "<section><h2>Bootprofile</h2><table><tr><th>Titel</th><th>Kernel</th><th>Initrd</th><th>Parameter</th><th>Status</th></tr>"
     for row in boot_entries():
         action = "Aktiv" if row["enabled"] else "Inaktiv"
         if user["role"]=="admin":
             action += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="toggle"><input type="hidden" name="id" value="'+str(row["id"])+'"><input type="hidden" name="enabled" value="'+("0" if row["enabled"] else "1")+'"><button>Umschalten</button></form>'
+        if user["role"]=="admin" and not row["enabled"]:
+            action += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="delete-profile"><input type="hidden" name="id" value="'+str(row["id"])+'"><button>Profil löschen</button></form>'
         content += "<tr>"+"".join("<td>"+esc(row[key])+"</td>" for key in ("title","kernel","initrd","args"))+"<td>"+action+"</td></tr>"
     content += "</table>"
     if user["role"]=="admin":
-        options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in files if typ!="ISO-Archiv")
+        options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in files if typ!="ISO-Archiv" and not name.lower().endswith(".ipxe"))
         content += '<h3>Profil hinzufügen</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="add"><label>Titel <input name="title" required maxlength="80"></label><label>Kernel <select name="kernel" required>'+options+'</select></label><label>Initrd <select name="initrd"><option value="">Keine</option>'+options+'</select></label><label>Kernelparameter <input name="args" maxlength="512"></label><button>Profil speichern</button></form>'
     return content+"</section><section><h2>iPXE-Menü (Vorschau)</h2><pre>"+esc(boot_menu())+"</pre><p>Manueller Export über die Serverkonsole: app.py export-boot-menu. Noch kein automatischer Netzwerkboot.</p></section>"
 
@@ -555,7 +660,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
         for key,value in headers:
             self.send_header(key,value)
@@ -582,6 +687,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.login_page()
             else:
                 self.redirect("/login")
+            return
+        if path=="/boot-upload.js":
+            self.respond(200,UPLOAD_JS.encode(),"application/javascript; charset=utf-8")
             return
         if path=="/login":
             self.redirect("/")
@@ -626,6 +734,23 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(200,page("Verwaltung",content,user,token_hash(token)))
 
     def do_POST(self):
+        if self.path=="/boot-upload":
+            token = self.cookie("osb_session")
+            user = session_user(token)
+            if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),self.headers.get("X-CSRF-Token","")):
+                self.respond(403,b"Forbidden","text/plain")
+                return
+            try:
+                if self.headers.get("Transfer-Encoding") or self.headers.get_content_type()!="application/octet-stream":
+                    raise ValueError("Ungültiges Uploadformat")
+                self.connection.settimeout(60)
+                name = self.headers.get("X-Boot-Filename","")
+                digest = import_boot_stream(name,self.rfile,int(self.headers.get("Content-Length","0")),self.headers.get("X-Boot-SHA256",""))
+                audit(user["username"],"Bootdatei importiert",name)
+                self.respond(200,("SHA256: "+digest).encode(),"text/plain; charset=utf-8")
+            except (ValueError,OSError) as exc:
+                self.respond(400,str(exc).encode(),"text/plain; charset=utf-8")
+            return
         try:
             size = int(self.headers.get("Content-Length","0"))
             if not 0<size<=8192 or self.headers.get_content_type()!="application/x-www-form-urlencoded":
@@ -670,6 +795,14 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path=="/pxe":
                     if value("operation")=="add":
                         add_boot_entry(value("title"),value("kernel"),value("initrd"),value("args"),user["username"])
+                    elif value("operation")=="checksum":
+                        digest = boot_checksum(value("name"))
+                        self.respond(200,page("SHA256","<section><h1>SHA256</h1><p>"+esc(value("name"))+"</p><pre>"+digest+"</pre><a href=\"/pxe\">Zurück</a></section>",user,token_hash(token)))
+                        return
+                    elif value("operation")=="delete-file" and value("confirm")=="yes":
+                        delete_boot_file(value("name"),user["username"])
+                    elif value("operation")=="delete-profile":
+                        delete_boot_profile(int(value("id")),user["username"])
                     elif value("operation")=="toggle":
                         toggle_boot_entry(int(value("id")),int(value("enabled")),user["username"])
                     else:
@@ -679,7 +812,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     create_user(value("username"),value("role"),value("password"))
                     audit(user["username"],"Benutzer angelegt",value("username"))
-            except (ValueError,sqlite3.IntegrityError):
+            except (ValueError,sqlite3.IntegrityError,OSError):
                 self.respond(400,page("Fehler","<section><h1>Ungültige Eingabe oder Benutzer bereits vorhanden</h1><a href='"+self.path+"'>Zurück</a></section>",user,token_hash(token)))
                 return
             self.redirect(self.path)

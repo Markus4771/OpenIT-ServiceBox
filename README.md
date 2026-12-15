@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.0-dev: lokale Bootbibliothek, ISO-Inventar, persistente Bootprofile und generiertes iPXE-Menü. Noch kein automatischer PXE-Start.
+0.2.1-dev: Browserupload, SHA256, Dateiverwaltung, Bootprofile und iPXE-Menü. DHCP/TFTP weiterhin nicht eingerichtet.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -60,3 +60,6 @@ sudo -u openit-servicebox python3 -m http.server 8081 --bind 192.168.77.1 --dire
 ```
 
 Der temporäre HTTP-Server bietet die gesamte Bibliothek ohne Anmeldung an. Keine vertraulichen Dateien ablegen; nach dem Test Strg+C. In einem bereits gestarteten iPXE-Client mit passender IP-Konfiguration `chain http://192.168.77.1:8081/menu.ipxe`. Bootparameter müssen zur Distribution passen. Kein DHCP, TFTP, Secure Boot oder ISO-Chainloading eingerichtet. BIOS/UEFI-iPXE-Binaries und vollständige Rettungssystemprofile sind noch offen.
+
+## Browserupload
+Unter PXE-Boot als Administrator eine Datei wählen. Maximal 16 GiB pro Datei, 2 GiB Speicherreserve, keine Überschreibung; optional Hersteller-SHA256 eingeben. Upload wird gestreamt, nicht im RAM gesammelt. Prüfsumme kann nachträglich berechnet werden. Löschen erfordert Bestätigung; referenzierte Dateien bleiben geschützt. Inaktive Bootprofile können gelöscht werden. Nur vertrauenswürdige Bootdateien importieren. HTTP weiterhin isoliertes Testnetz. Kein automatischer ISO-Boot.

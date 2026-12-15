@@ -91,6 +91,23 @@ class AppTests(unittest.TestCase):
         (app.boot_root()/"vmlinuz").unlink()
         self.assertNotIn("kernel vmlinuz",app.boot_menu())
 
+    def test_upload_and_checksum(self):
+        import io
+        import hashlib
+        app.boot_root().mkdir()
+        data = b"test image"
+        expected = hashlib.sha256(data).hexdigest()
+        with patch.object(app,"MIN_FREE",0):
+            self.assertEqual(app.import_boot_stream("test.iso",io.BytesIO(data),len(data),expected),expected)
+            self.assertEqual(app.boot_checksum("test.iso"),expected)
+            with self.assertRaises(ValueError):
+                app.import_boot_stream("bad.iso",io.BytesIO(data),len(data),"0"*64)
+            self.assertFalse((app.boot_root()/"bad.iso").exists())
+            with self.assertRaises(ValueError):
+                app.import_boot_stream("test.iso",io.BytesIO(data),len(data))
+        app.delete_boot_file("test.iso","admin")
+        self.assertFalse((app.boot_root()/"test.iso").exists())
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

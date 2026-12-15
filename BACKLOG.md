@@ -67,6 +67,7 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-063 | Offen | Hoch | 0.1.7-dev | Helper-Sicherheitsprüfung, APT-Abhängigkeiten und Integrations-/Rollbacktest |
 | OSB-064 | Implementiert | Hoch | 0.2.0-dev | Lokales ISO-/Bootdateiinventar mit Konsolenimport (Test offen) |
 | OSB-065 | Implementiert | Hoch | 0.2.0-dev | Persistente Kernel/Initrd-Profile, Aktivierung und iPXE-Menüexport (Test offen) |
-| OSB-066 | Offen | Hoch | 0.2.1-dev | Browserupload, Prüfsummen, Speicherlimits und ISO-Aufbereitung |
+| OSB-066 | Teilweise implementiert | Hoch | 0.2.1-dev | Browserupload, Prüfsummen, Speicherlimits und ISO-Aufbereitung |
 | OSB-067 | Offen | Hoch | 0.2.2-dev | Isolierter HTTP/TFTP/DHCP-Dienst, BIOS/UEFI-Chainloading und Bootprotokoll |
 | OSB-068 | Offen | Hoch | 0.2.3-dev | Clonezilla/SystemRescue/GParted/netboot.xyz Profile real testen |
+| OSB-069 | Implementiert | Hoch | 0.2.1-dev | Streaming-Browserupload, SHA256, Speicherreserve, geschütztes Löschen (Praxistest offen) |
