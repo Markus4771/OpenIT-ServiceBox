@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.1.4-dev: Netzwerkübersicht mit Standardrouten, DNS-Resolvern, Linkgeschwindigkeit und gespeicherten Schnittstellenrollen. Keine Produktivfreigabe.
+0.1.5-dev: Systemübersicht, Dienststatus, CPU-Kurzzeitmessung, Datenträger, lokale APT-Updateübersicht und Selbsttest. Keine Produktivfreigabe.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -30,3 +30,6 @@ DHCP bleibt deaktiviert. Keine Kundendaten, Agenten-Tokens oder Zugangsdaten ins
 
 ## Netzwerkrollen
 Unter Netzwerk kann der Administrator Rollen speichern. Keine IP-Änderung, kein DHCP-Start. Nur eine PXE-Rolle; geänderte MAC-Adressen erfordern erneute Zuordnung. DHCP-Erkennung und benannte Netzwerkprofile bleiben offen. Linkgeschwindigkeit ist bei virtuellen Interfaces eventuell unbekannt. Für die IP-/Routenanzeige wird iproute2 benötigt (auf Debian meist vorhanden).
+
+## Systemverwaltung
+Unter /system werden feste Dienstnamen lesend abgefragt. Es werden keine Dienste gestartet oder gestoppt, keine Pakete installiert und keine Datenträger verändert. APT-Updates basieren auf dem vorhandenen Paketindex. Das eigene Journal ist nur für Administratoren sichtbar, soweit der Dienstbenutzer Leserechte besitzt. Privilegierte Dienststeuerung bleibt offen (NoNewPrivileges bleibt aktiv).

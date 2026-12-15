@@ -1,4 +1,8 @@
 # Changelog
+## 0.1.5-dev
+- Systemmenü mit CPU-Kurzzeitmessung, OS/Kernel, Hardware/Virtualisierung, Dienststatus, Datenträgern, lokalem APT-Updateindex, Selbsttest und begrenztem Journal.
+- Netzwerkübersicht der Vorversion vom Anwender bestätigt. Dienststeuerung und Paketinstallation weiterhin offen. Neue Version noch nicht praktisch getestet.
+
 ## 0.1.4-dev
 - Netzwerkrollen, Standardrouten, DNS-Resolver, Linkgeschwindigkeit und unverbindliche PXE-Vorprüfung.
 - Dashboard und Update der Vorversion vom Anwender bestätigt. DHCP-Erkennung, benannte Profile und neue Praxistests offen.

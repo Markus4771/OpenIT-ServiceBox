@@ -63,6 +63,17 @@ class AppTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.set_network_role("lo","pxe","admin")
 
+    def test_system_inventory_without_commands(self):
+        with patch.object(app,"read_command",return_value=None):
+            self.assertEqual(len(app.service_inventory()),len(app.SYSTEM_SERVICES))
+            self.assertIsNone(app.block_devices())
+            self.assertIsNone(app.pending_updates())
+            self.assertIn("nicht lesbar",app.service_log())
+            self.assertIn("Systemverwaltung",app.system_page({"role":"technician"}))
+
+    def test_system_checks(self):
+        self.assertIn(("SQLite","OK"),app.system_checks())
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

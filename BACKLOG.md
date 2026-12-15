@@ -54,6 +54,9 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-050 | Implementiert | Mittel | 0.1.3-dev | Seitenmenü, RAM/Speicher, Laufzeit, IP-Adressen (Test offen) |
 | OSB-051 | Implementiert | Hoch | 0.1.3-dev | Web-Benutzeranlage und Aktivitätsprotokoll (Test offen) |
 | OSB-052 | Offen | Hoch | 0.1.0 | Modulinstallation, Dienststeuerung und vollständige Benutzerverwaltung |
-| OSB-053 | Implementiert | Hoch | 0.1.4-dev | Lesende Netzwerkinformationen, persistente Rollen und PXE-Vorprüfung (Test offen) |
+| OSB-053 | Implementiert | Hoch | 0.1.4-dev | Lesende Netzwerkinformationen, persistente Rollen und PXE-Vorprüfung (Anzeige durch Nutzer bestätigt, Rollenspeicherung offen) |
 | OSB-054 | Offen | Hoch | 0.2.0 | DHCP-Erkennung und verifizierte Netzisolation |
 | OSB-055 | Offen | Mittel | 0.1.0 | Benannte Netzwerkprofile |
+| OSB-056 | Implementiert | Hoch | 0.1.5-dev | Systemübersicht, CPU, Hardware, Datenträger und lesender Dienststatus (Test offen) |
+| OSB-057 | Implementiert | Mittel | 0.1.5-dev | Lokaler APT-Updateindex, Selbsttest und begrenztes eigenes Journal (Test offen) |
+| OSB-058 | Offen | Hoch | 0.1.5-dev | Separater privilegierter Helper mit expliziter Dienst-/Aktionsfreigabe und Audit |

@@ -238,6 +238,108 @@ def network_page(user, token):
             "<h2>DNS-Resolver</h2><p>"+esc(", ".join(dns_servers()) or "Nicht verfügbar")+" (aus /etc/resolv.conf; ggf. lokaler Stub)</p></section>"
             "<section><h2>PXE-Sicherheitsprüfung</h2><p>"+esc(pxe_precheck(rows,roles,routes))+"</p><p>DHCP-Erkennung noch nicht implementiert. Diese Prüfung ist keine Freigabe zur DHCP-Aktivierung.</p></section>")
 
+SYSTEM_SERVICES = ("openit-servicebox.service","dnsmasq.service","tftpd-hpa.service","nginx.service","clamav-daemon.service","clamav-freshclam.service","lldpd.service","smbd.service","zabbix-agent2.service","ssh.service")
+
+def read_command(args, timeout=5):
+    try:
+        return subprocess.run(args,capture_output=True,text=True,timeout=timeout,check=False)
+    except (OSError,subprocess.SubprocessError):
+        return None
+
+def service_inventory():
+    rows = []
+    for unit in SYSTEM_SERVICES:
+        result = read_command(["/usr/bin/systemctl","show","--property=LoadState,ActiveState,SubState,UnitFileState","--",unit])
+        properties = dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line) if result and result.returncode==0 else {}
+        rows.append((unit,properties.get("LoadState","Unbekannt"),properties.get("ActiveState","Unbekannt"),properties.get("SubState","Unbekannt"),properties.get("UnitFileState","Unbekannt")))
+    return rows
+
+def cpu_usage():
+    def sample():
+        values = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
+        return sum(values),values[3]+values[4]
+    try:
+        total1,idle1 = sample()
+        time.sleep(0.2)
+        total2,idle2 = sample()
+        return round(100*(1-(idle2-idle1)/(total2-total1)),1) if total2>total1 else None
+    except (OSError,ValueError,IndexError):
+        return None
+
+def os_details():
+    try:
+        data = dict(line.split("=",1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line and not line.startswith("#"))
+        os_name = data.get("PRETTY_NAME","Unbekannt").strip('"')
+    except OSError:
+        os_name = "Unbekannt"
+    model = ""
+    for path in ("/proc/device-tree/model","/sys/class/dmi/id/product_name"):
+        try:
+            model = Path(path).read_bytes().decode("utf-8",errors="replace").strip("\x00\n ")
+            if model:
+                break
+        except OSError:
+            pass
+    virt = read_command(["/usr/bin/systemd-detect-virt"])
+    virtualization = virt.stdout.strip() if virt and virt.stdout.strip() else "Unbekannt"
+    return [("Betriebssystem",os_name),("Kernel",platform.release()),("Architektur",platform.machine()),("Hardwaremodell",model or "Unbekannt"),("Virtualisierung",virtualization),("Laufzeit",uptime())]
+
+def block_devices():
+    result = read_command(["/usr/bin/lsblk","-J","-b","-o","NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT"])
+    if not result or result.returncode!=0:
+        return None
+    try:
+        data = json.loads(result.stdout)
+        rows = []
+        def visit(dev,depth=0):
+            rows.append(("  "*depth+str(dev.get("name","")),dev.get("type") or "",str(round(int(dev.get("size") or 0)/1024**3,2))+" GiB",dev.get("fstype") or "",dev.get("mountpoint") or ""))
+            for child in dev.get("children",[]):
+                visit(child,depth+1)
+        for dev in data["blockdevices"]:
+            visit(dev)
+        return rows
+    except (ValueError,TypeError,KeyError):
+        return None
+
+def pending_updates():
+    result = read_command(["/usr/bin/apt","list","--upgradable"],timeout=10)
+    if not result or result.returncode!=0:
+        return None
+    return [line for line in result.stdout.splitlines() if "/" in line and "[upgradable" in line]
+
+def service_log():
+    result = read_command(["/usr/bin/journalctl","--no-pager","-q","-u","openit-servicebox.service","-n","50","-o","short-iso"],timeout=5)
+    if not result or result.returncode!=0:
+        return "Journal nicht lesbar."
+    return result.stdout.strip() or "Keine lesbaren Einträge; der Dienstbenutzer hat möglicherweise keinen Journalzugriff."
+
+def system_checks():
+    checks = []
+    try:
+        with db() as c:
+            ok = c.execute("PRAGMA quick_check(1)").fetchone()[0]=="ok"
+        checks.append(("SQLite","OK" if ok else "Fehler"))
+    except sqlite3.Error:
+        checks.append(("SQLite","Fehler"))
+    checks.append(("Datenspeicher","Schreibbar" if os.access(STATE,os.W_OK) else "Nicht schreibbar"))
+    checks.append(("Freier Systemspeicher",str(round(shutil.disk_usage("/").free/1024**3,1))+" GiB"))
+    for path in ("/usr/sbin/ip","/usr/bin/systemctl","/usr/bin/dpkg-query","/usr/bin/lsblk"):
+        checks.append((path,"Vorhanden" if os.access(path,os.X_OK) else "Fehlt"))
+    return checks
+
+def system_page(user):
+    cpu = cpu_usage()
+    disks = block_devices()
+    updates = pending_updates()
+    content = "<h1>Systemverwaltung</h1><section><h2>Systeminformationen</h2>"+table(os_details()+[("CPU-Auslastung (Kurzzeitmessung)",str(cpu)+" %" if cpu is not None else "Unbekannt")])+"</section>"
+    content += "<section><h2>Dienstübersicht</h2><p>Nur Statusabfrage. Keine Dienste werden gestartet, gestoppt oder installiert.</p>"+table([("Dienst","Ladestatus","Aktiv","Detail","Autostart")]+service_inventory())+"</section>"
+    content += "<section><h2>Datenträger</h2>"+(table([("Gerät","Typ","Größe","Dateisystem","Mountpoint")]+disks) if disks is not None else "<p>Abfrage nicht verfügbar.</p>")+"</section>"
+    content += "<section><h2>Verfügbare Paketupdates</h2><p>Aus dem lokalen APT-Paketindex; keine automatische Aktualisierung.</p>"+("<p>Abfrage nicht verfügbar.</p>" if updates is None else "<p>"+str(len(updates))+" Paket(e)</p><pre>"+esc("\n".join(updates[:100]))+"</pre>")+"</section>"
+    content += "<section><h2>Selbsttest</h2>"+table(system_checks())+"</section>"
+    if user["role"]=="admin":
+        content += "<section><h2>ServiceBox-Journal</h2><pre>"+esc(service_log())+"</pre><p>Nur lesbare Einträge des eigenen Dienstes. Vollständiges Journal bleibt der Serverkonsole vorbehalten.</p></section>"
+    return content
+
 def uptime():
     seconds = int(float(Path("/proc/uptime").read_text().split()[0]))
     return f"{seconds//86400} T {seconds%86400//3600} Std {seconds%3600//60} Min"
@@ -278,12 +380,12 @@ section{background:white;border:1px solid #dce4ec;border-radius:12px;padding:24p
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px;border-bottom:1px solid #e3e8ef}
 input,button{padding:10px;font:inherit;border:1px solid #9aa8bb;border-radius:6px}
 button{background:#225899;color:white;cursor:pointer}label{display:block;margin:14px 0}
-small{color:#54657b}.login{max-width:440px;margin:60px auto}.login input{width:100%}"""
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}small{color:#54657b}.login{max-width:440px;margin:60px auto}.login input{width:100%}"""
 
 def page(title, content, user=None, csrf=""):
     nav = "<nav><strong>OpenIT-ServiceBox</strong>"
     if user:
-        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a>'
+        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a>'
         if user["role"]=="admin":
             nav += '<a href="/users">Benutzer</a><a href="/logs">Aktivitätsprotokoll</a>'
         nav += '<span>'+esc(user["username"])+'</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><button>Abmelden</button></form>'
@@ -363,6 +465,8 @@ class Handler(BaseHTTPRequestHandler):
             metrics = [("CPU-Kerne",info["cpu_count"],None),("RAM belegt",str(ram)+" %",ram),("Speicher belegt",str(disk_pct)+" %",disk_pct),("Laufzeit",uptime(),None)]
             cards = "".join('<div class="metric">'+esc(label)+'<strong>'+esc(val)+'</strong>'+('<progress max="100" value="'+str(pct)+'"></progress>' if pct is not None else '')+'</div>' for label,val,pct in metrics)
             content = '<h1>Dashboard</h1><div class="metrics">'+cards+'</div><section><h2>Systemübersicht</h2>'+table(zip(labels,info.values()))+"</section>"
+        elif path=="/system":
+            content = system_page(user)
         elif path=="/network":
             content = network_page(user,token)
         elif path=="/modules":

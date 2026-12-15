@@ -11,3 +11,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.1.3-dev: additive SQLite-Tabellen module_preferences und audit. Modulvormerkung ist nur eine persistente Auswahl, keine Dienststeuerung. Paketstatus per festem dpkg-query-Aufruf, IP-Adressen per ip -j address show, keine Root-Rechte. Aktivitätsprotokoll enthält bis zu 1000 Einträge zu Modulvormerkung und Benutzeranlage, kein vollständiges Systemjournal. Web-Schreibzugriff nur Admin mit CSRF-Prüfung.
 
 0.1.4-dev: additive Tabelle network_roles; Rollen an Interface-Name und MAC gebunden, eine PXE-Rolle maximal. Schreibzugriff nur Admin/CSRF. IP-Routen via festem ip-Aufruf, DNS aus resolv.conf, Linkgeschwindigkeit aus sysfs. Vorprüfung ist keine DHCP-Freigabe; keine Netzwerkänderungen.
+
+0.1.5-dev: lesende Systemverwaltung über feste systemctl-, lsblk-, apt- und journalctl-Aufrufe mit Zeitlimit; CPU-Kurzzeitmessung über procfs. Keine zusätzlichen Berechtigungen, keine systemd-Änderung, keine Pakete installiert. Privilegierter Helper bleibt separater offener Arbeitsschritt, insbesondere weil NoNewPrivileges aktiv ist. Keine Freigabe beliebiger Shellbefehle oder DHCP-Dienste.
