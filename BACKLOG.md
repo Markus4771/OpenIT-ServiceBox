@@ -77,3 +77,6 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 
 | OSB-073 | Teilweise implementiert | Hoch | 0.2.5-dev | PXE-Pakete, Bootloader und systemd-Units per Install/Update; manueller BIOS-PXE-Boot bestätigt, Automatisierungstest offen |
 | OSB-074 | Offen | Hoch | 0.2.6-dev | Sichere PXE-Web-Dienstverwaltung, Konfigurationsübernahme, Protokolle und UEFI-Test |
+
+| OSB-075 | Teilweise implementiert | Hoch | 0.2.6-dev | PXE-Webstatus, Journal, Stoppen, lokal freigegebener Start/Neustart und Vorschau; Praxistest offen |
+| OSB-076 | Offen | Hoch | 0.2.7-dev | DHCP-Leases, sichere Konfigurationsübernahme, Bootloader-Aktualisierung, UEFI und Rettungsprofile |

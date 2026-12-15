@@ -27,3 +27,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.2.4-dev: dhcp-plan generiert ausschließlich Text nach PXE-Netzprüfung; DHCP-Pool innerhalb nutzbarer Adressen, Serveradresse ausgeschlossen, maximal 1024 Adressen. ProxyDHCP ohne Adressvergabe. Architektur-Tags und iPXE-Erkennung; Proxy-Chainloading noch praktisch zu prüfen. Lokale UDP-Listener-Abfrage, keine externe DHCP-Erkennung. Keine Aktivierung.
 
 0.2.5-dev: root-seitige PXE-Vorbereitung, separate root-eigene TFTP-Dateien unter /srv/openit-servicebox/tftp, private HTTP-Bibliothek. Bestehende Dateien und Units bleiben erhalten. Keine automatische Aktivierung; manuelle Freigabe und Netzprüfung erforderlich. APT ist nicht transaktional zum Code-Rollback.
+
+0.2.6-dev: Helper erweitert um feste PXE-Units, begrenzte Journalabfrage und Dienstaktionen. Start/Neustart erfordern root-eigene lokale Freigabe mit Fingerprint von Unit und Konfiguration, erneute Netzprüfung als unprivilegierter Benutzer und Konfliktprüfung. Physische Isolation bleibt Betreiberpflicht. Keine freien Shellbefehle oder frei wählbare Journalziele; keine Aktivierung beim Systemstart.

@@ -244,7 +244,8 @@ def network_page(user, token):
             "<h2>DNS-Resolver</h2><p>"+esc(", ".join(dns_servers()) or "Nicht verfügbar")+" (aus /etc/resolv.conf; ggf. lokaler Stub)</p></section>"
             "<section><h2>PXE-Sicherheitsprüfung</h2><p>"+esc(pxe_precheck(rows,roles,routes))+"</p><p>DHCP-Erkennung noch nicht implementiert. Diese Prüfung ist keine Freigabe zur DHCP-Aktivierung.</p></section>")
 
-SYSTEM_SERVICES = ("openit-servicebox.service","dnsmasq.service","tftpd-hpa.service","nginx.service","clamav-daemon.service","clamav-freshclam.service","lldpd.service","smbd.service","zabbix-agent2.service","ssh.service")
+PXE_UNITS = ("openit-boot.service","openit-tftp.service","openit-pxe.service")
+SYSTEM_SERVICES = (*PXE_UNITS,"openit-servicebox.service","dnsmasq.service","tftpd-hpa.service","nginx.service","clamav-daemon.service","clamav-freshclam.service","lldpd.service","smbd.service","zabbix-agent2.service","ssh.service")
 
 def read_command(args, timeout=5):
     try:
@@ -709,11 +710,25 @@ document.getElementById('uploadbutton').addEventListener('click', function () {
 });
 """
 
+def pxe_controls(user,token):
+    rows = [r for r in service_inventory() if r[0] in PXE_UNITS]
+    content = "<section><h2>PXE-Dienstverwaltung</h2>"+table([("Dienst","Ladestatus","Aktiv","Detail","Autostart")]+rows)
+    content += "<p>Start/Neustart erfordern eine lokale root-Freigabe für die konkrete Konfiguration und erneute Netzprüfung. Keine automatische Aktivierung. Stoppen ist ohne Freigabe möglich.</p>"
+    if user["role"]=="admin":
+        for unit in PXE_UNITS:
+            content += "<h3>"+esc(unit)+"</h3>"
+            for action,label in (("start","Starten"),("stop","Stoppen"),("restart","Neu starten"),("journal","Protokoll anzeigen")):
+                confirm = '<label><input type="checkbox" name="confirm" value="yes" required> Netzisolation geprüft</label>' if action in ("start","restart") else ""
+                content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="service"><input type="hidden" name="unit" value="'+unit+'"><input type="hidden" name="action" value="'+action+'">'+confirm+'<button>'+label+'</button></form>'
+        content += '<h3>Konfigurationsvorschau</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="plan"><label>PXE-IP <input name="address" required></label><label>Modus <select name="mode"><option value="tftp">TFTP</option><option value="dhcp">DHCP</option><option value="proxy">ProxyDHCP</option></select></label><label>Pool von <input name="start"></label><label>Pool bis <input name="end"></label><button>Vorschau erstellen</button></form><p>Die Vorschau speichert keine Konfiguration.</p>'
+    return content+"</section>"
+
 def pxe_page(user,token):
     rows = interfaces()
     roles = network_roles()
     files = boot_library()
-    content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP aus. Separater HTTP-Bootdienst auf Port 8081, manuell über Konsole starten. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
+    content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP nur nach lokaler Freigabe starten. Separater HTTP-Bootdienst auf Port 8081. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
+    content += pxe_controls(user,token)
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
     content += "<section><h2>BIOS- und UEFI-Bootdateien</h2><p>iPXE-Binaries aus vertrauenswürdiger Quelle importieren. Formatprüfung ersetzt keine Herstellerprüfsumme. ARM64-Server kann auch x86-Clients bedienen.</p>"+table([("Datei","Status","Bytes")]+loader_inventory())+"<p>TFTP-Konfigurationsvorschau (keine Aktivierung):</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1</pre></section>"
@@ -740,7 +755,7 @@ def pxe_page(user,token):
     if user["role"]=="admin":
         options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in files if typ!="ISO-Archiv" and not name.lower().endswith(".ipxe"))
         content += '<h3>Profil hinzufügen</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="add"><label>Titel <input name="title" required maxlength="80"></label><label>Kernel <select name="kernel" required>'+options+'</select></label><label>Initrd <select name="initrd"><option value="">Keine</option>'+options+'</select></label><label>Kernelparameter <input name="args" maxlength="512"></label><button>Profil speichern</button></form>'
-    return content+"</section><section><h2>iPXE-Menü (Vorschau)</h2><pre>"+esc(boot_menu())+"</pre><p>Manueller Export über die Serverkonsole: app.py export-boot-menu. Noch kein automatischer Netzwerkboot.</p></section>"
+    return content+"</section><section><h2>iPXE-Menü (Vorschau)</h2><pre>"+esc(boot_menu())+"</pre><p>Manueller Export über die Serverkonsole: app.py export-boot-menu. BIOS-PXE-Boot im Testnetz bestätigt; UEFI noch offen.</p></section>"
 
 def uptime():
     seconds = int(float(Path("/proc/uptime").read_text().split()[0]))
@@ -960,7 +975,23 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(200 if result.get("ok") else 503,page("Ergebnis","<section><h1>Ergebnis</h1><pre>"+esc(result.get("message","Unbekannt"))+"</pre><a href=\"/software\">Softwarecenter</a> · <a href=\"/system\">System</a></section>",user,token_hash(token)))
                     return
                 elif self.path=="/pxe":
-                    if value("operation")=="add":
+                    if value("operation")=="service":
+                        unit,action = value("unit"),value("action")
+                        if unit not in PXE_UNITS or action not in ("start","stop","restart","journal") or (action in ("start","restart") and value("confirm")!="yes"):
+                            raise ValueError("Nicht freigegeben")
+                        result = helper_request(action,unit)
+                        audit(user["username"],action+(" OK" if result.get("ok") else " Fehler"),unit)
+                        self.respond(200 if result.get("ok") else 503,page("PXE-Ergebnis","<section><h1>PXE-Ergebnis</h1><pre>"+esc(result.get("message") or "Aktion abgeschlossen")+"</pre><a href=\"/pxe\">Zurück</a></section>",user,token_hash(token)))
+                        return
+                    elif value("operation")=="plan":
+                        mode = value("mode")
+                        if mode=="tftp":
+                            plan = boot_plan(value("address"))
+                        else:
+                            plan = dhcp_plan(value("address"),mode,value("start"),value("end"))
+                        self.respond(200,page("PXE-Vorschau","<section><h1>Konfigurationsvorschau</h1><pre>"+esc(plan)+"</pre><a href=\"/pxe\">Zurück</a></section>",user,token_hash(token)))
+                        return
+                    elif value("operation")=="add":
                         add_boot_entry(value("title"),value("kernel"),value("initrd"),value("args"),user["username"])
                     elif value("operation")=="checksum":
                         digest = boot_checksum(value("name"))

@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.5-dev: automatische PXE-Paket- und Dienstvorbereitung; manueller BIOS-PXE-Test erfolgreich. Keine automatische PXE-Aktivierung.
+0.2.6-dev: PXE-Dienststatus, Journal, Vorschau und lokal freigegebene Dienstaktionen.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -88,3 +88,12 @@ Die Ausgabe ist eine nicht validierte dnsmasq-Konfigurationsvorlage; vor Verwend
 Install und Update installieren dnsmasq-base (nicht dnsmasq), ipxe, tftp-hpa und iproute2. Verfügbare Paket-Bootloader werden in /srv/openit-servicebox/tftp und die private Bootbibliothek kopiert, fehlende Dateien gemeldet. Vorhandene Dateien, manuelle Units und Konfigurationen bleiben unverändert. Kein automatischer Bootloader-Ersatz, keine Aktivierung oder Neustarts der PXE-Dienste durch das Update. APT-Änderungen werden nicht durch Code-Rollback zurückgenommen. Internet für Paketinstallation erforderlich.
 Neue Units: openit-boot, openit-tftp, openit-pxe. Für die neue HTTP-Unit muss root /etc/openit-servicebox/boot.env mit BOOT_ADDRESS=<statische PXE-IP> anlegen. TFTP- und PXE-Unit benötigen die jeweils manuell geprüfte tftp.conf bzw. pxe.conf unter /etc/openit-servicebox. Erzeuge Vorschauen per boot-plan/dhcp-plan wie oben, prüfe Isolation, Rechte, Ports und dnsmasq --test --conf-file=... vor Start. Nur im dedizierten isolierten Netz manuell starten, nicht aktivieren. Vorhandene manuelle Units werden bewusst nicht überschrieben; ihre Konfiguration ist lokal zu prüfen. PXE und TFTP sind gegenseitig exklusiv.
 Der Nutzer bestätigte am 15.12.2026 den BIOS-PXE-Boot bis zum eigenen iPXE-Menü in Proxmox mit manuell eingerichteten Diensten. UEFI, ARM64, ProxyDHCP, Rettungssysteme, Web-Steuerung und Installation/Update dieser Version sind noch nicht praktisch bestätigt.
+
+## PXE-Webverwaltung ab 0.2.6-dev
+Unter PXE-Boot: Status, Administrator-Protokollabfrage (letzte 50 Zeilen, begrenzte Ausgabe), Stoppen sowie Start/Neustart mit lokaler Freigabe und expliziter Netzbestätigung. Keine Autostartänderung. Nach manueller Kontrolle der tatsächlichen Isolation, Units, root-geschützten Konfigurationen, Ports und DHCP-Umgebung beispielsweise:
+```bash
+sudo python3 /opt/openit-servicebox/current/helper.py approve-pxe openit-boot.service 192.168.77.1
+sudo python3 /opt/openit-servicebox/current/helper.py approve-pxe openit-pxe.service 192.168.77.1
+```
+Für TFTP-only stattdessen openit-tftp.service freigeben. Freigabe startet nichts; sie bindet Adresse, Unit und Konfigurationsinhalt. Geänderte Konfiguration erneut lokal prüfen und freigeben. Die Freigabe kann root durch Entfernen der passenden /etc/openit-servicebox/openit-pxe.service.approved-Datei bzw. der entsprechenden Datei für den anderen Dienst entziehen; dies stoppt laufende Dienste nicht. Vor Start/Neustart wird die Netzrolle erneut geprüft. Lokale Prüfung erkennt keine externe DHCP-Infrastruktur, keine nachträgliche Änderung physischer Verkabelung. Gegenseitig exklusive Dienste zuerst explizit stoppen. Webvorschau schreibt keine Dateien. Keine Web-Konfigurationsübernahme, DHCP-Lease-Ansicht, Autostartsteuerung oder Bootloader-Updates in dieser Version.
+Update 0.2.5-dev auf bestehender AMD64-Testinstallation vom Nutzer bestätigt, BIOS-Bootmenü blieb erreichbar. Neue Version noch nicht praktisch getestet.

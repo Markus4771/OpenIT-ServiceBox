@@ -163,3 +163,20 @@ class HelperTests(unittest.TestCase):
         for action,target in [('install','dnsmasq'),('restart','ssh.service'),('install','--help')]:
             with self.assertRaises(ValueError):
                 helper.command(action,target)
+
+    def test_pxe_allowlist_and_gate(self):
+        import helper
+        self.assertEqual(helper.command("stop","openit-pxe.service"),["/usr/bin/systemctl","stop","--","openit-pxe.service"])
+        self.assertIn("journalctl",helper.command("journal","openit-boot.service")[0])
+        for action,target in [("enable","openit-pxe.service"),("journal","ssh.service"),("start","dnsmasq.service")]:
+            with self.assertRaises(ValueError):
+                helper.command(action,target)
+        with patch.object(helper,"verify_pxe",side_effect=ValueError("not approved")), patch.object(helper.subprocess,"run") as run:
+            self.assertFalse(helper.execute("start","openit-pxe.service")["ok"])
+            run.assert_not_called()
+
+    def test_pxe_web_controls(self):
+        with patch.object(app,"service_inventory",return_value=[]):
+            self.assertIn("PXE-Dienstverwaltung",app.pxe_controls({"role":"technician"},"token"))
+            self.assertNotIn('name="operation"',app.pxe_controls({"role":"technician"},"token"))
+            self.assertIn("Netzisolation geprüft",app.pxe_controls({"role":"admin"},"token"))

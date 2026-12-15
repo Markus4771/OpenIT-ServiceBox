@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.6-dev
+- PXE-Webstatus, begrenzte Journalabfrage, Stoppen, lokal freigegebener Start/Neustart und Konfigurationsvorschau.
+- Root-Freigabe bindet Dienstkonfiguration und Adresse; Netzprüfung vor Start. Keine Autostartsteuerung. Update 0.2.5-dev praktisch bestätigt.
+
 ## 0.2.5-dev
 - Install/Update bereiten PXE-Pakete, Bootloader und drei systemd-Units vor, ohne bestehende manuelle Konfigurationen zu überschreiben oder PXE-Dienste zu aktivieren.
 - TFTP-Vorschau verwendet separates /srv-Verzeichnis. BIOS-PXE-Menü in manueller Proxmox-Testinstallation bestätigt; neue Automatisierung, UEFI und ARM64 noch offen.

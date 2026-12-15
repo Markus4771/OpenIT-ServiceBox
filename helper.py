@@ -1,5 +1,9 @@
 """Root-only, local Unix socket broker. No arbitrary commands or paths."""
 import json
+import hashlib
+import ipaddress
+import sys
+from pathlib import Path
 import os
 import pwd
 import socket
@@ -10,14 +14,102 @@ import socketserver
 
 PACKAGES = frozenset(("nmap","smartmontools","nvme-cli","testdisk","gddrescue","yara","rsync","borgbackup","ipxe","tcpdump"))
 UNIT = "clamav-freshclam.service"
+PXE_UNITS = ("openit-boot.service","openit-tftp.service","openit-pxe.service")
+APPROVAL_DIR = Path("/etc/openit-servicebox")
+APP = "/opt/openit-servicebox/current/app.py"
 LOCK = threading.Lock()
 ENV = {"PATH":"/usr/sbin:/usr/bin:/sbin:/bin","LANG":"C","LC_ALL":"C","DEBIAN_FRONTEND":"noninteractive"}
+
+def checked(args):
+    result = subprocess.run(args,env=ENV,capture_output=True,text=True,timeout=15,check=True)
+    return result.stdout
+
+def root_file(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Konfigurationsdatei fehlt oder ist ein Symlink")
+    st = path.stat()
+    if st.st_uid!=0 or st.st_mode & 0o022 or st.st_size>65536:
+        raise ValueError("Konfiguration muss root gehören und vor fremdem Schreibzugriff geschützt sein")
+    return path.read_bytes()
+
+def pxe_fingerprint(unit,address):
+    if unit not in PXE_UNITS:
+        raise ValueError("Nicht freigegeben")
+    address = str(ipaddress.IPv4Address(address))
+    # Revalidate the configured role, address, overlap and default routes as the web service user.
+    plan = checked(["/usr/sbin/runuser","-u","openit-servicebox","--","/usr/bin/python3",APP,"boot-plan",address])
+    required = [line for line in plan.splitlines() if line.startswith(("interface=","listen-address=","enable-tftp=","tftp-root="))]
+    if len(required)!=4:
+        raise ValueError("Netzprüfung unvollständig")
+    parts = [checked(["/usr/bin/systemctl","cat","--",unit]).encode()]
+    if unit=="openit-boot.service":
+        # Support the old manually configured unit and the new environment-file unit.
+        unit_text = parts[0].decode()
+        if "EnvironmentFile=/etc/openit-servicebox/boot.env" in unit_text:
+            data = root_file(APPROVAL_DIR/"boot.env")
+            if data.decode().strip()!="BOOT_ADDRESS="+address:
+                raise ValueError("boot.env passt nicht zur Adresse")
+            parts.append(data)
+        elif "serve-boot "+address+" --isolated-test-network" not in unit_text:
+            raise ValueError("HTTP-Unit passt nicht zur Adresse")
+    else:
+        path = APPROVAL_DIR/("pxe.conf" if unit=="openit-pxe.service" else "tftp.conf")
+        data = root_file(path)
+        lines = [line.strip() for line in data.decode().splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        for item in ["port=0","bind-interfaces",*required]:
+            if item not in lines:
+                raise ValueError("Konfiguration passt nicht zur Netzprüfung: "+item)
+        # Reject includes, wildcard/multiple bindings and noncanonical binding overrides.
+        for line in lines:
+            if line.startswith(("conf-file","conf-dir","conf-script","bind-dynamic","no-interface","auth-server")):
+                raise ValueError("Nicht unterstützte dnsmasq-Konfiguration")
+            for key in ("interface=","listen-address=","enable-tftp=","tftp-root=","port="):
+                if line.startswith(key) and line not in ["port=0",*required]:
+                    raise ValueError("Zusätzliche Bindung nicht zugelassen")
+        if unit=="openit-tftp.service" and any(line.startswith(("dhcp-","pxe-","enable-ra")) for line in lines):
+            raise ValueError("TFTP-only darf kein DHCP enthalten")
+        checked(["/usr/sbin/dnsmasq","--test","--conf-file="+str(path)])
+        parts.append(data)
+    return hashlib.sha256(b"\x00".join(parts)).hexdigest()
+
+def approval_path(unit):
+    if unit not in PXE_UNITS:
+        raise ValueError("Nicht freigegeben")
+    return APPROVAL_DIR/(unit+".approved")
+
+def approve_pxe(unit,address):
+    if os.geteuid()!=0:
+        raise ValueError("Nur root")
+    address = str(ipaddress.IPv4Address(address))
+    digest = pxe_fingerprint(unit,address)
+    path = approval_path(unit)
+    # This file is in a root-managed configuration directory.
+    fd = os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w") as stream:
+        json.dump({"address":address,"digest":digest},stream)
+    print("Freigabe gespeichert für "+unit+"; kein Dienst gestartet.")
+
+def verify_pxe(unit):
+    data = json.loads(root_file(approval_path(unit)))
+    if pxe_fingerprint(unit,data["address"])!=data["digest"]:
+        raise ValueError("Konfiguration geändert: erneute lokale Freigabe erforderlich")
+    if unit in PXE_UNITS[1:]:
+        other = PXE_UNITS[2] if unit==PXE_UNITS[1] else PXE_UNITS[1]
+        state = checked(["/usr/bin/systemctl","show","--property=ActiveState","--value","--",other]).strip()
+        if state not in ("inactive","failed"):
+            raise ValueError("Anderen TFTP/PXE-Dienst zuerst stoppen")
+    if unit==PXE_UNITS[2]:
+        checked(["/usr/bin/systemctl","is-active","--",PXE_UNITS[0]])
 
 def command(action,target):
     if action=="install" and target in PACKAGES:
         return ["/usr/bin/apt-get","-y","--no-install-recommends","--no-remove","install",target]
     if action in ("start","stop","restart") and target==UNIT:
         return ["/usr/bin/systemctl",action,"--",UNIT]
+    if target in PXE_UNITS and action in ("start","stop","restart"):
+        return ["/usr/bin/systemctl",action,"--",target]
+    if target in PXE_UNITS and action=="journal":
+        return ["/usr/bin/journalctl","--no-pager","-q","-n","50","-o","short-iso","-u",target]
     raise ValueError("Nicht freigegeben")
 
 def execute(action,target):
@@ -25,6 +117,11 @@ def execute(action,target):
     if not LOCK.acquire(blocking=False):
         return {"ok":False,"message":"Eine andere Aktion läuft bereits."}
     try:
+        if target in PXE_UNITS and action in ("start","restart"):
+            try:
+                verify_pxe(target)
+            except (ValueError,OSError,KeyError,subprocess.SubprocessError):
+                return {"ok":False,"message":"PXE-Freigabe oder Netzprüfung fehlt/ungültig. Lokal prüfen und erneut freigeben."}
         # Refuse packages with a service-start path until isolated installation is implemented.
         # rsync and smartmontools can ship systemd services; leave their installation manual.
         if action=="install" and target in ("rsync","smartmontools","borgbackup"):
@@ -41,7 +138,7 @@ def execute(action,target):
             if any(p in ("rsync","smartmontools","borgbackup") for p in changes):
                 return {"ok":False,"message":"Dienstabhängigkeit nicht freigegeben."}
         result = subprocess.run(args,env=ENV,capture_output=True,text=True,timeout=120)
-        return {"ok":result.returncode==0,"message":(result.stdout+"\n"+result.stderr)[-12000:]}
+        return {"ok":result.returncode==0,"message":(result.stdout+"\n"+result.stderr)[-6000:]}
     except (OSError,subprocess.TimeoutExpired):
         return {"ok":False,"message":"Systemaktion fehlgeschlagen oder Zeitlimit erreicht; Paketstatus lokal prüfen."}
     finally:
@@ -66,6 +163,14 @@ class Handler(socketserver.StreamRequestHandler):
         self.wfile.write((json.dumps(response)+"\n").encode())
 
 if __name__=="__main__":
+    if len(sys.argv)>1:
+        if len(sys.argv)==4 and sys.argv[1]=="approve-pxe":
+            try:
+                approve_pxe(sys.argv[2],sys.argv[3])
+            except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                sys.exit(str(exc))
+            sys.exit(0)
+        sys.exit("Verwendung: helper.py approve-pxe DIENST ADRESSE")
     path = "/run/openit-helper/control.sock"
     try:
         os.unlink(path)

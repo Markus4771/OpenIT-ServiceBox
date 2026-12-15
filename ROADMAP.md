@@ -12,3 +12,6 @@
 
 - 0.2.5-dev: reproduzierbare PXE-Vorbereitung; BIOS-Praxistest bereits manuell bestätigt.
 - 0.2.6-dev: abgesicherte Dienstverwaltung, UEFI-Test, Rettungsprofile.
+
+- 0.2.6-dev: PXE-Webdienstaktionen mit lokaler Freigabe, Status, Journal und Vorschau.
+- 0.2.7-dev: Konfigurationsverwaltung, Lease-Übersicht und Rettungsprofile.
