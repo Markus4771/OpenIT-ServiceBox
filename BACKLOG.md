@@ -90,3 +90,9 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-081 | Teilweise implementiert | Hoch | 0.2.8-dev | Rettungskatalog mit Herstellerlinks; Download, Prüfsummen und Bootprofile offen |
 
 | OSB-082 | Teilweise implementiert | Hoch | 0.2.9-dev | Clonezilla ISO-Import, SHA256, feste Extraktionspfade, inaktives Bootprofil; echter Boot offen |
+
+## 0.2.10-dev
+- [x] Clonezilla UEFI-Boot vom Nutzer bestätigt.
+- [x] GParted Live ISO-Import und Regressionstest implementiert.
+- [ ] GParted BIOS/UEFI praktisch testen.
+- [ ] SystemRescue (ArchISO HTTP-Pfadstruktur), sichere Herstellerdownloads und Fortschrittsverwaltung.

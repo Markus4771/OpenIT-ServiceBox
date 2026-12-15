@@ -112,6 +112,28 @@ class AppTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.add_boot_entry("Test",prefix+"-vmlinuz","","ip=${net0/ip}","admin")
 
+    def test_gparted_import(self):
+        import hashlib
+        from types import SimpleNamespace
+        app.boot_root().mkdir()
+        iso = app.boot_root()/"gparted.iso"
+        iso.write_bytes(b"test iso")
+        digest = hashlib.sha256(b"test iso").hexdigest()
+        def extract(command, **kwargs):
+            Path(command[-1]).write_bytes(b"hsqs-test")
+            return SimpleNamespace(returncode=0,stderr="")
+        with patch.object(app,"validate_boot_network"), patch.object(app,"MIN_FREE",0), patch.object(app.subprocess,"run",side_effect=extract):
+            app.debian_live_import("gparted",iso.name,digest,"192.168.77.1","admin")
+        row = app.boot_entries()[0]
+        self.assertEqual(row["enabled"],0)
+        self.assertTrue(row["title"].startswith("GParted Live"))
+        self.assertIn("ip=eth0:${net0/ip}:${net0/netmask}::",row["args"])
+        self.assertNotIn("ocs_live_run",row["args"])
+        app.toggle_boot_entry(row["id"],1,"admin")
+        self.assertIn(row["kernel"],app.boot_menu())
+        with self.assertRaises(ValueError):
+            app.delete_boot_file(row["kernel"].replace("-vmlinuz","-filesystem.squashfs"),"admin")
+
     def test_upload_and_checksum(self):
         import io
         import hashlib

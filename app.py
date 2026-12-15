@@ -658,18 +658,27 @@ def toggle_boot_entry(entry,enabled,actor):
             boot_file(row["kernel"])
             if row["initrd"]:
                 boot_file(row["initrd"])
+            if row["kernel"].startswith(("clonezilla-","gparted-")):
+                boot_file(row["kernel"].removesuffix("-vmlinuz")+"-filesystem.squashfs")
         c.execute("UPDATE boot_entries SET enabled=? WHERE id=?",(enabled,entry))
     audit(actor,"Bootprofil geändert",str(entry))
 
 def clonezilla_import(iso,expected,address,actor):
+    return debian_live_import("clonezilla",iso,expected,address,actor)
+
+def debian_live_import(kind,iso,expected,address,actor):
+    titles = {"clonezilla":"Clonezilla Live","gparted":"GParted Live"}
+    if kind not in titles:
+        raise ValueError("Unbekanntes Rettungssystem")
+    title = titles[kind]
     if not valid_boot_name(iso) or not iso.lower().endswith(".iso"):
-        raise ValueError("Clonezilla-ISO auswählen")
+        raise ValueError(title+"-ISO auswählen")
     if not re.fullmatch(r"[a-fA-F0-9]{64}",expected):
         raise ValueError("Offizielle SHA256-Prüfsumme erforderlich")
     validate_boot_network(address)
     address = str(ipaddress.IPv4Address(address))
     digest = expected.lower()
-    prefix = "clonezilla-"+digest[:16]
+    prefix = kind+"-"+digest[:16]
     names = [prefix+"-vmlinuz",prefix+"-initrd.img",prefix+"-filesystem.squashfs"]
     paths = ("/live/vmlinuz","/live/initrd.img","/live/filesystem.squashfs")
     if not UPLOAD_LOCK.acquire(blocking=False):
@@ -685,7 +694,7 @@ def clonezilla_import(iso,expected,address,actor):
             raise ValueError("Bootdateien bereits vorhanden")
         if shutil.disk_usage(boot_root()).free < source.stat().st_size*2+MIN_FREE:
             raise ValueError("Zu wenig Speicherplatz für Extraktion")
-        with tempfile.TemporaryDirectory(prefix=".clonezilla-",dir=boot_root()) as tmp:
+        with tempfile.TemporaryDirectory(prefix="."+kind+"-",dir=boot_root()) as tmp:
             for path,name in zip(paths,names):
                 target = Path(tmp)/name
                 result = subprocess.run(["/usr/bin/xorriso","-osirrox","on","-indev",str(source),"-extract",path,str(target)],capture_output=True,text=True,timeout=600)
@@ -698,16 +707,18 @@ def clonezilla_import(iso,expected,address,actor):
                 os.link(Path(tmp)/name,boot_root()/name)
                 published.append(boot_root()/name)
             args = "boot=live username=user union=overlay config components noswap edd=on nomodeset ocs_live_run=ocs-live-general ocs_live_batch=no net.ifnames=0 nosplash noprompt fetch=http://"+address+":8081/"+names[2]
+            if kind == "gparted":
+                args = "boot=live config components union=overlay username=user noswap noeject net.ifnames=0 fetch=http://"+address+":8081/"+names[2]
             args = clonezilla_network_args(args)
             with db() as c:
-                c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,0)",("Clonezilla Live "+digest[:8],names[0],names[1],args))
+                c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,0)",(title+" "+digest[:8],names[0],names[1],args))
     except Exception:
         for path in published:
             path.unlink(missing_ok=True)
         raise
     finally:
         UPLOAD_LOCK.release()
-    audit(actor,"Clonezilla importiert",iso)
+    audit(actor,title+" importiert",iso)
 
 def boot_menu():
     entries = []
@@ -718,7 +729,7 @@ def boot_menu():
             boot_file(row["kernel"])
             if row["initrd"]:
                 boot_file(row["initrd"])
-            if row["kernel"].startswith("clonezilla-"):
+            if row["kernel"].startswith(("clonezilla-","gparted-")):
                 boot_file(row["kernel"].removesuffix("-vmlinuz")+"-filesystem.squashfs")
         except ValueError:
             continue
@@ -796,12 +807,13 @@ RESCUE_CATALOG = (
 )
 
 def rescue_catalog(user=None,token=''):
-    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla: geprüfter lokaler ISO-Import. Andere Systeme und automatische Downloads noch offen.</p>"
+    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue und automatische Downloads noch offen.</p>"
     for name,url,task,files in RESCUE_CATALOG:
-        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: Integration offen</p>'
+        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: '+esc({"Clonezilla Live":"BIOS/UEFI praktisch bestätigt","GParted Live":"Import implementiert, Boot-Test offen"}.get(name,"Integration offen"))+'</p>'
     if user and user["role"]=="admin":
         options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in boot_library() if typ=="ISO-Archiv")
         content += '<h3>Clonezilla Live importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="clonezilla-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>Clonezilla importieren</button></form>'
+        content += '<h3>GParted Live importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="gparted-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>GParted importieren</button></form>'
     return content+"</section>"
 
 def config_result(result):
@@ -1125,6 +1137,14 @@ class Handler(BaseHTTPRequestHandler):
                         except (ValueError,OSError,subprocess.SubprocessError) as exc:
                             result = {"ok":False,"message":str(exc)}
                         self.respond(200 if result["ok"] else 400,page("Clonezilla",pxe_result("Clonezilla Live","import",result)+pxe_page(user,token),user,token_hash(token)))
+                        return
+                    elif value("operation")=="gparted-import":
+                        try:
+                            debian_live_import("gparted",value("iso"),value("expected"),value("address"),user["username"])
+                            result = {"ok":True,"message":"GParted importiert; Bootprofil zunächst inaktiv. Unter Bootprofile aktivieren."}
+                        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                            result = {"ok":False,"message":str(exc)}
+                        self.respond(200 if result["ok"] else 400,page("GParted",pxe_result("GParted Live","import",result)+pxe_page(user,token),user,token_hash(token)))
                         return
                     elif value("operation")=="add":
                         add_boot_entry(value("title"),value("kernel"),value("initrd"),value("args"),user["username"])

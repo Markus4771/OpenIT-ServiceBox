@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.10-dev
+- Gemeinsamer Debian-Live-Import für Clonezilla und GParted; eigene Kernelparameter und inaktive Profile. GParted-Importtest ergänzt (Extraktion simuliert).
+- Clonezilla UEFI-Praxistest vom Nutzer bestätigt; GParted BIOS/UEFI noch offen.
+- Katalogstatus und Prüfung der Live-Datei bei Aktivierung verbessert. SystemRescue und automatische Downloads bleiben offen.
+
 ## 0.2.9.1-dev
 - Clonezilla übernimmt IPv4 und Netzmaske aus iPXE net0; kein zweites DHCP im Initramfs nötig. Bestehende importierte Profile werden beim DB-Init idempotent migriert.
 - BIOS-Testsyntax für Kernel/Initrd wiederhergestellt; Regressionstest ergänzt. Manuelle IP-Korrektur im Proxmox-Test erfolgreich; Release und UEFI noch zu prüfen.
