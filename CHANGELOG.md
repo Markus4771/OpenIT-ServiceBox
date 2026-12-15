@@ -1,4 +1,9 @@
 # Changelog
+## 0.1.3-dev
+- Seitenmenü, RAM-/Speicheranzeige, Laufzeit, IP-Adressen.
+- Persistente Modulvormerkung, lesende Paketprüfung, Admin-Web-Benutzeranlage, Aktivitätsprotokoll.
+- Update und Admin-Anmeldung der Vorversion durch Anwender bestätigt. Neue Version noch nicht praktisch getestet.
+
 ## 0.1.2-dev
 - Deutsche Navigation, Login/Logout, SQLite, Administrator-/Technikerrolle, Benutzerübersicht, lesende Netzwerk- und Modulübersicht.
 - Persistente LAN-Freigabe nach einmaliger lokaler Admin-Einrichtung; kein Standardpasswort.

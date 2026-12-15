@@ -7,3 +7,5 @@ Dienst läuft als unprivilegierter Systembenutzer, bindet standardmäßig localh
 Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitlimits und eingeschränkten Berechtigungen. Keine frei eingegebenen Shellbefehle. Module melden Verfügbarkeit, Version und Fehler; Aufgaben erhalten Auditprotokolle. Details in INTEGRATIONS.md.
 
 0.1.2-dev: PBKDF2-SHA256-Passwortspeicherung, serverseitige Sitzungen mit gehashten Tokens, CSRF-Token, Anmeldelimit, Rollenprüfung. SQLite bleibt unter /var/lib/openit-servicebox. HTTP ist nur für isolierte Tests vorgesehen; TLS und Secure-Cookie-Konfiguration stehen aus. Keine Schemaänderung am bestehenden Zustand erforderlich, da vorher keine Datenbank existierte. Port 8080 bleibt für alte Updater fest.
+
+0.1.3-dev: additive SQLite-Tabellen module_preferences und audit. Modulvormerkung ist nur eine persistente Auswahl, keine Dienststeuerung. Paketstatus per festem dpkg-query-Aufruf, IP-Adressen per ip -j address show, keine Root-Rechte. Aktivitätsprotokoll enthält bis zu 1000 Einträge zu Modulvormerkung und Benutzeranlage, kein vollständiges Systemjournal. Web-Schreibzugriff nur Admin mit CSRF-Prüfung.

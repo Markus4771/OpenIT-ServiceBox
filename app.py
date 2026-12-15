@@ -15,12 +15,28 @@ import secrets
 import shutil
 import sqlite3
 import time
+import subprocess
+import logging
 from contextlib import contextmanager
 
 VERSION = Path(__file__).with_name("VERSION").read_text().strip()
 STATE = Path(os.environ.get("OPENIT_STATE", "/var/lib/openit-servicebox"))
 ROLES = ("admin", "technician")
 ITERATIONS = 600000
+MODULES = {
+    "pxe": ("PXE-Boot", ("dnsmasq","ipxe")),
+    "iso": ("ISO-Verwaltung", ()),
+    "network": ("Netzwerkdiagnose", ("nmap","iperf3","tcpdump","lldpd")),
+    "usb": ("USB-Virenscanner", ("clamav","clamav-freshclam","yara")),
+    "storage": ("Datenträgerdiagnose", ("smartmontools","nvme-cli","testdisk","gddrescue")),
+    "backup": ("Backup", ("rsync","borgbackup")),
+    "zabbix": ("Zabbix-Agent", ("zabbix-agent2",)),
+    "netlock": ("Netlock RMM", ()),
+    "windows": ("Windows-Service", ()),
+    "telephony": ("Telefoniediagnose", ()),
+    "reports": ("Serviceberichte", ()),
+}
+
 
 @contextmanager
 def db():
@@ -44,6 +60,8 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, count INTEGER, until INTEGER);
+        CREATE TABLE IF NOT EXISTS module_preferences (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
+        CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
         """)
 
 def password_digest(password, salt):
@@ -108,6 +126,45 @@ def set_bind(address):
             raise ValueError("Zuerst Administrator anlegen")
         c.execute("INSERT OR REPLACE INTO settings VALUES ('bind',?)", (address,))
 
+def audit(actor, action, target):
+    with db() as c:
+        c.execute("INSERT INTO audit(created,actor,action,target) VALUES (?,?,?,?)",(int(time.time()),actor,action,target))
+        c.execute("DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT 1000)")
+    logging.info("%s %s %s",actor,action,target)
+
+def module_preferences():
+    with db() as c:
+        saved = dict(c.execute("SELECT name,enabled FROM module_preferences").fetchall())
+    return {key: bool(saved.get(key,0)) for key in MODULES}
+
+def set_module(key, enabled, actor):
+    if key not in MODULES or enabled not in (0,1):
+        raise ValueError("Ungültiges Modul")
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO module_preferences VALUES (?,?)",(key,enabled))
+    audit(actor,"Modul vorgemerkt" if enabled else "Modul deaktiviert",key)
+
+def installed_packages():
+    names = sorted({p for _, packages in MODULES.values() for p in packages})
+    try:
+        result = subprocess.run(["/usr/bin/dpkg-query","-W","-f=${Package}\t${Status}\t${Version}\n",*names],
+                                capture_output=True,text=True,timeout=5,check=False)
+        return {parts[0]:parts[2] for line in result.stdout.splitlines()
+                if len(parts:=line.split("\t"))==3 and parts[1]=="install ok installed"}
+    except (OSError,subprocess.TimeoutExpired):
+        return None
+
+def ip_addresses():
+    try:
+        result = subprocess.run(["/usr/sbin/ip","-j","address","show"],capture_output=True,text=True,timeout=5,check=True)
+        return {item["ifname"]: ", ".join(str(x["local"])+"/"+str(x["prefixlen"]) for x in item.get("addr_info",[]) if x.get("local")) for item in json.loads(result.stdout)}
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+        return {}
+
+def uptime():
+    seconds = int(float(Path("/proc/uptime").read_text().split()[0]))
+    return f"{seconds//86400} T {seconds%86400//3600} Std {seconds%3600//60} Min"
+
 def system_info():
     mem = {}
     for line in Path("/proc/meminfo").read_text().splitlines():
@@ -133,7 +190,13 @@ def esc(value):
 
 CSS = """*{box-sizing:border-box}body{margin:0;font:16px system-ui;background:#f1f5f9;color:#17233b}
 nav{background:#14263f;color:white;padding:22px;display:flex;gap:22px;align-items:center;flex-wrap:wrap}
-nav a{color:white;text-decoration:none}main{max-width:1000px;margin:32px auto;padding:0 20px}
+nav a{color:white;text-decoration:none;padding:8px;border-radius:6px}nav a:hover{background:#294260}main{max-width:1200px;margin:32px auto;padding:0 20px}
+body.auth nav{position:fixed;inset:0 auto 0 0;width:230px;display:flex;flex-direction:column;align-items:stretch;gap:12px}
+body.auth main{margin:0 0 0 230px;padding:30px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:16px}
+.metric{background:white;border:1px solid #dce4ec;border-radius:12px;padding:20px}.metric strong{display:block;font-size:26px;margin:8px 0}
+progress{width:100%;height:12px;accent-color:#225899}
+@media(max-width:700px){body.auth nav{position:static;width:auto;flex-direction:row;flex-wrap:wrap}body.auth main{margin:0;padding:16px}table{font-size:13px}th,td{padding:6px}}
 section{background:white;border:1px solid #dce4ec;border-radius:12px;padding:24px;margin:20px 0}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px;border-bottom:1px solid #e3e8ef}
 input,button{padding:10px;font:inherit;border:1px solid #9aa8bb;border-radius:6px}
@@ -145,12 +208,28 @@ def page(title, content, user=None, csrf=""):
     if user:
         nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a>'
         if user["role"]=="admin":
-            nav += '<a href="/users">Benutzer</a>'
+            nav += '<a href="/users">Benutzer</a><a href="/logs">Aktivitätsprotokoll</a>'
         nav += '<span>'+esc(user["username"])+'</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><button>Abmelden</button></form>'
-    return ('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+' – OpenIT-ServiceBox</title><style>'+CSS+'</style>'+nav+'</nav><main>'+content+'</main></html>').encode()
+    return ('<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+' – OpenIT-ServiceBox</title><style>'+CSS+'</style><body class="'+("auth" if user else "")+'">'+nav+'</nav><main>'+content+'</main></body></html>').encode()
 
 def table(rows):
     return "<table>"+"".join("<tr>"+"".join("<td>"+esc(v)+"</td>" for v in row)+"</tr>" for row in rows)+"</table>"
+
+def hidden_csrf(token):
+    return '<input type="hidden" name="csrf" value="'+esc(token_hash(token))+'">'
+
+def module_page(user, token):
+    prefs = module_preferences()
+    packages = installed_packages()
+    rows = []
+    for key,(title,names) in MODULES.items():
+        status = "Vorgemerkt" if prefs[key] else "Deaktiviert"
+        components = ", ".join(p+": "+(packages.get(p,"nicht installiert") if packages is not None else "unbekannt") for p in names) or "Noch kein Paket definiert"
+        action = ""
+        if user["role"]=="admin":
+            action = '<form method="post" action="/modules">'+hidden_csrf(token)+'<input type="hidden" name="module" value="'+key+'"><input type="hidden" name="enabled" value="'+("0" if prefs[key] else "1")+'"><button>'+("Deaktivieren" if prefs[key] else "Vormerken")+'</button></form>'
+        rows.append("<tr><td>"+esc(title)+"</td><td>"+status+"</td><td>"+esc(components)+"</td><td>"+action+"</td></tr>")
+    return "<h1>Modulverwaltung</h1><section><p>Vormerken speichert die gewünschte Modulkonfiguration. Es installiert oder startet noch keine Dienste. Alle Diagnosefunktionen sind in Entwicklung.</p><table><tr><th>Modul</th><th>Auswahl</th><th>Systempakete</th><th>Aktion</th></tr>"+"".join(rows)+"</table></section>"
 
 class Handler(BaseHTTPRequestHandler):
     def cookie(self, name):
@@ -200,19 +279,33 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path=="/":
             labels = ("Version","Hostname","Architektur","CPU-Kerne","RAM gesamt (MiB)","RAM verfügbar (MiB)","Freier Speicher (GiB)")
-            content = "<h1>Dashboard</h1><section><h2>Systemübersicht</h2>"+table(zip(labels,system_info().values()))+"</section>"
+            info = system_info()
+            ram = round(100*(1-info["ram_available_mib"]/max(1,info["ram_total_mib"])))
+            disk = shutil.disk_usage("/")
+            disk_pct = round(100*disk.used/disk.total)
+            metrics = [("CPU-Kerne",info["cpu_count"],None),("RAM belegt",str(ram)+" %",ram),("Speicher belegt",str(disk_pct)+" %",disk_pct),("Laufzeit",uptime(),None)]
+            cards = "".join('<div class="metric">'+esc(label)+'<strong>'+esc(val)+'</strong>'+('<progress max="100" value="'+str(pct)+'"></progress>' if pct is not None else '')+'</div>' for label,val,pct in metrics)
+            content = '<h1>Dashboard</h1><div class="metrics">'+cards+'</div><section><h2>Systemübersicht</h2>'+table(zip(labels,info.values()))+"</section>"
         elif path=="/network":
-            content = "<h1>Netzwerkschnittstellen</h1><section>"+table([("Schnittstelle","Status","MAC-Adresse")]+interfaces())+"</section>"
+            addresses = ip_addresses()
+            content = "<h1>Netzwerkschnittstellen</h1><section>"+table([("Schnittstelle","Status","MAC-Adresse","IP-Adressen")]+[(*row,addresses.get(row[0],"Nicht verfügbar")) for row in interfaces()])+"</section>"
         elif path=="/modules":
-            modules = ["PXE-Boot","ISO-Verwaltung","Netzwerkdiagnose","USB-Virenscanner","Datenträgerdiagnose","Backup","Zabbix-Agent","Netlock RMM"]
-            content = "<h1>Module</h1><section>"+table((m,"Geplant") for m in modules)+"</section>"
+            content = module_page(user,token)
         elif path=="/users":
             if user["role"]!="admin":
                 self.respond(403,b"Forbidden","text/plain")
                 return
             with db() as c:
                 rows = c.execute("SELECT username, role FROM users ORDER BY username").fetchall()
-            content = "<h1>Benutzer</h1><section>"+table((r["username"],r["role"]) for r in rows)+"<p>Konten werden derzeit per Serverkonsole verwaltet.</p></section>"
+            form = '<form method="post" action="/users">'+hidden_csrf(token)+'<label>Benutzername <input name="username" required maxlength="48"></label><label>Rolle <select name="role"><option value="technician">Techniker</option><option value="admin">Administrator</option></select></label><label>Passwort <input type="password" name="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><button>Benutzer anlegen</button></form>'
+            content = "<h1>Benutzer</h1><section>"+table((r["username"],r["role"]) for r in rows)+"</section><section><h2>Benutzer anlegen</h2>"+form+"</section>"
+        elif path=="/logs":
+            if user["role"]!="admin":
+                self.respond(403,b"Forbidden","text/plain")
+                return
+            with db() as c:
+                rows = c.execute("SELECT created,actor,action,target FROM audit ORDER BY id DESC LIMIT 100").fetchall()
+            content = "<h1>Aktivitätsprotokoll</h1><section>"+table([("Zeit","Benutzer","Aktion","Ziel")]+[(time.strftime("%Y-%m-%d %H:%M:%S",time.localtime(r[0])),*r[1:]) for r in rows])+"</section>"
         else:
             self.respond(404,b"Not found","text/plain")
             return
@@ -242,6 +335,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             token = new_session(username)
             self.redirect("/",(("Set-Cookie","osb_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800"),("Set-Cookie","osb_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")))
+        elif self.path in ("/modules","/users"):
+            token = self.cookie("osb_session")
+            user = session_user(token)
+            if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),value("csrf")):
+                self.respond(403,b"Forbidden","text/plain")
+                return
+            try:
+                if self.path=="/modules":
+                    set_module(value("module"),int(value("enabled")),user["username"])
+                else:
+                    create_user(value("username"),value("role"),value("password"))
+                    audit(user["username"],"Benutzer angelegt",value("username"))
+            except (ValueError,sqlite3.IntegrityError):
+                self.respond(400,page("Fehler","<section><h1>Ungültige Eingabe oder Benutzer bereits vorhanden</h1><a href='"+self.path+"'>Zurück</a></section>",user,token_hash(token)))
+                return
+            self.redirect(self.path)
         elif self.path=="/logout":
             token = self.cookie("osb_session")
             if not session_user(token) or not hmac.compare_digest(token_hash(token),value("csrf")):

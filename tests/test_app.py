@@ -38,6 +38,17 @@ class AppTests(unittest.TestCase):
         app.set_bind("0.0.0.0")
         self.assertEqual(app.bind_address(),"0.0.0.0")
 
+    def test_module_preferences(self):
+        self.assertFalse(app.module_preferences()["pxe"])
+        app.set_module("pxe",1,"admin")
+        self.assertTrue(app.module_preferences()["pxe"])
+        app.set_module("pxe",0,"admin")
+        self.assertFalse(app.module_preferences()["pxe"])
+        with self.assertRaises(ValueError):
+            app.set_module("unknown",1,"admin")
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM audit").fetchone()[0],2)
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

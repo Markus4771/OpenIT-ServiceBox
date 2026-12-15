@@ -8,7 +8,7 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-004 | Implementiert | Hoch | 0.1.0 | Updateskript mit Code-Rollback Prototyp |
 | OSB-005 | Implementiert | Hoch | 0.1.0 | Lokales Dashboard |
 | OSB-006 | Teilweise implementiert | Hoch | 0.1.0 | Benutzerverwaltung und Authentifizierung |
-| OSB-007 | Offen | Hoch | 0.1.0 | Modulverwaltung |
+| OSB-007 | Teilweise implementiert | Hoch | 0.1.0 | Modulverwaltung |
 | OSB-008 | Implementiert | Hoch | 0.1.0 | CPU/RAM/Speicher Systemübersicht |
 | OSB-009 | Teilweise implementiert | Hoch | 0.1.0 | Netzwerkschnittstellenverwaltung |
 | OSB-010 | Offen | Hoch | 0.2.0 | PXE/iPXE BIOS/UEFI |
@@ -46,7 +46,11 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-042 | Offen | Mittel | 0.3.0 | PiRogue und vorhandene Netzwerktools evaluieren |
 | OSB-043 | Offen | Hoch | 0.1.0 | Komponenten- und Lizenzinventar, Paketversionen, Integritätsprüfung |
 | OSB-044 | Offen | Hoch | 0.7.0 | Offizielle Zabbix/Netlock-Installationspakete und sichere Kundenprofile prüfen |
-| OSB-045 | Implementiert | Hoch | 0.1.2-dev | SQLite-Anmeldung, Rollen und persistente Bind-Adresse (Test offen) |
+| OSB-045 | Implementiert | Hoch | 0.1.2-dev | SQLite-Anmeldung, Rollen und persistente Bind-Adresse (Admin-Anmeldung und LAN durch Anwender bestätigt; Technikerrolle offen) |
 | OSB-046 | Offen | Hoch | 0.1.0 | HTTPS, sichere Cookies, Web-Benutzerverwaltung, Passwortänderung |
 | OSB-047 | Offen | Mittel | 0.1.0 | Konfigurierbarer Port und passender Healthcheck |
 | OSB-048 | Offen | Hoch | 0.1.0 | SQLite-Backup und migrationssicherer Rollback |
+| OSB-049 | Implementiert | Hoch | 0.1.3-dev | Modulvormerkung und lesende Paketprüfung (Test offen) |
+| OSB-050 | Implementiert | Mittel | 0.1.3-dev | Seitenmenü, RAM/Speicher, Laufzeit, IP-Adressen (Test offen) |
+| OSB-051 | Implementiert | Hoch | 0.1.3-dev | Web-Benutzeranlage und Aktivitätsprotokoll (Test offen) |
+| OSB-052 | Offen | Hoch | 0.1.0 | Modulinstallation, Dienststeuerung und vollständige Benutzerverwaltung |
