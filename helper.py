@@ -157,6 +157,109 @@ def pxe_leases():
         raise ValueError("Lease-Datei zu groß")
     return {"ok":True,"message":"DHCP-Leases im freigegebenen PXE-Netz (keine Live-Erreichbarkeitsprüfung).","leases":parse_leases(raw.decode(errors="replace"),network,int(time.time()))[:64]}
 
+CONFIG_MODES = ("tftp","dhcp","proxy")
+STAGE = APPROVAL_DIR/"pxe-draft.json"
+
+def generate_config(address,mode,first="",last=""):
+    address = str(ipaddress.IPv4Address(address))
+    if mode not in CONFIG_MODES:
+        raise ValueError("Unbekannter Modus")
+    args = ["/usr/sbin/runuser","-u","openit-servicebox","--","/usr/bin/python3",APP]
+    if mode=="tftp":
+        if first or last:
+            raise ValueError("TFTP benötigt keinen DHCP-Pool")
+        args += ["boot-plan",address]
+    elif mode=="proxy":
+        if first or last:
+            raise ValueError("ProxyDHCP benötigt keinen DHCP-Pool")
+        args += ["dhcp-plan",address,mode]
+    else:
+        first,last = str(ipaddress.IPv4Address(first)),str(ipaddress.IPv4Address(last))
+        args += ["dhcp-plan",address,mode,"--start",first,"--end",last]
+    return checked(args)+"log-facility=-\n"
+
+def atomic_root_write(path,data,mode=0o600):
+    import tempfile
+    fd,name = tempfile.mkstemp(prefix=".openit-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as stream:
+            os.fchmod(stream.fileno(),mode)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name,path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+def test_config(content):
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=APPROVAL_DIR,mode="w",encoding="utf-8") as stream:
+        stream.write(content)
+        stream.flush()
+        checked(["/usr/sbin/dnsmasq","--test","--conf-file="+stream.name])
+
+def stage_config(target):
+    # Fixed four fields; no raw dnsmasq input from the web.
+    data = json.loads(target)
+    if not isinstance(data,dict) or set(data)!={"address","mode","first","last"} or not all(isinstance(v,str) and len(v)<=64 for v in data.values()):
+        raise ValueError("Ungültige Eingabe")
+    text = generate_config(**data)
+    test_config(text)
+    draft = dict(data,config=text)
+    atomic_root_write(STAGE,json.dumps(draft).encode())
+    return {"ok":True,"message":"Entwurf gespeichert und Syntax geprüft. Laufende Dienste unverändert. Lokale Übernahme erforderlich.","config":text}
+
+def config_view():
+    result = {"ok":True,"message":"Aktuelle Dateien und gespeicherter Entwurf (nicht automatisch aktiv)."}
+    for key,name in (("tftp","tftp.conf"),("pxe","pxe.conf")):
+        try:
+            result[key] = root_file(APPROVAL_DIR/name).decode()[:12000]
+        except FileNotFoundError:
+            result[key] = ""
+        except ValueError:
+            result[key] = ""
+    if STAGE.exists():
+        draft = json.loads(root_file(STAGE))
+        result["draft"] = {key:draft[key] for key in ("address","mode","first","last")}
+        result["draft"]["config"] = draft["config"][:12000]
+    return result
+
+def require_stopped():
+    for unit in PXE_UNITS[1:]:
+        state = checked(["/usr/bin/systemctl","show","--property=ActiveState","--value","--",unit]).strip()
+        if state not in ("inactive","failed"):
+            raise ValueError("PXE und TFTP zuerst stoppen")
+
+def apply_draft():
+    if os.geteuid()!=0:
+        raise ValueError("Nur root")
+    require_stopped()
+    draft = json.loads(root_file(STAGE))
+    data = {key:draft[key] for key in ("address","mode","first","last")}
+    content = generate_config(**data)
+    if content!=draft["config"]:
+        raise ValueError("Netz oder Entwurf geändert: neu erzeugen")
+    test_config(content)
+    name = "tftp.conf" if data["mode"]=="tftp" else "pxe.conf"
+    path = APPROVAL_DIR/name
+    backup = APPROVAL_DIR/(name+".previous")
+    if path.exists():
+        atomic_root_write(backup,root_file(path))
+    atomic_root_write(path,content.encode())
+    approval_path("openit-tftp.service" if name=="tftp.conf" else "openit-pxe.service").unlink(missing_ok=True)
+    print("Konfiguration übernommen; vorherige Datei gesichert, Freigabe zurückgesetzt. Kein Dienst gestartet.")
+
+def restore_config(name):
+    if os.geteuid()!=0 or name not in ("tftp.conf","pxe.conf"):
+        raise ValueError("Nicht freigegeben")
+    require_stopped()
+    content = root_file(APPROVAL_DIR/(name+".previous"))
+    test_config(content.decode())
+    atomic_root_write(APPROVAL_DIR/name,content)
+    approval_path("openit-tftp.service" if name=="tftp.conf" else "openit-pxe.service").unlink(missing_ok=True)
+    print("Vorherige Konfiguration wiederhergestellt. Erneute lokale Freigabe erforderlich. Kein Start.")
+
 def command(action,target):
     if action=="install" and target in PACKAGES:
         return ["/usr/bin/apt-get","-y","--no-install-recommends","--no-remove","install",target]
@@ -169,6 +272,17 @@ def command(action,target):
     raise ValueError("Nicht freigegeben")
 
 def execute(action,target):
+    if action in ("stage-config","config-view"):
+        if action=="config-view" and target!="openit-pxe.service":
+            raise ValueError("Nicht freigegeben")
+        if not LOCK.acquire(blocking=False):
+            return {"ok":False,"message":"Eine andere Aktion läuft bereits."}
+        try:
+            return stage_config(target) if action=="stage-config" else config_view()
+        except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+            return {"ok":False,"message":error_detail(exc)}
+        finally:
+            LOCK.release()
     if action=="leases" and target=="openit-pxe.service":
         try:
             return pxe_leases()
@@ -251,7 +365,13 @@ if __name__=="__main__":
             except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
                 sys.exit(error_detail(exc))
             sys.exit(0)
-        sys.exit("Verwendung: helper.py approve-pxe DIENST ADRESSE oder check-pxe DIENST")
+        if os.geteuid()==0 and ((len(sys.argv)==2 and sys.argv[1]=="apply-draft") or (len(sys.argv)==3 and sys.argv[1]=="restore-config")):
+            try:
+                apply_draft() if sys.argv[1]=="apply-draft" else restore_config(sys.argv[2])
+            except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+                sys.exit(error_detail(exc))
+            sys.exit(0)
+        sys.exit("Verwendung: approve-pxe DIENST ADRESSE | check-pxe DIENST | apply-draft | restore-config DATEINAME")
     path = "/run/openit-helper/control.sock"
     try:
         os.unlink(path)

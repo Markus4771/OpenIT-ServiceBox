@@ -728,6 +728,27 @@ def lease_view(result):
         content += table(rows) if len(rows)>1 else "<p>Keine aktiven Leases gefunden.</p>"
     return content+"</section>"
 
+RESCUE_CATALOG = (
+    ("Clonezilla Live","https://clonezilla.org/clonezilla-live.php","Datenträger-Backup und Wiederherstellung","Kernel, Initrd und filesystem.squashfs"),
+    ("SystemRescue","https://www.system-rescue.org/","Linux-Diagnose und Datenrettung","Distributionsspezifische Bootdateien"),
+    ("GParted Live","https://gparted.org/livecd.php","Partitionierung","Kernel, Initrd und Live-Dateisystem"),
+)
+
+def rescue_catalog():
+    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Noch keine automatischen Downloads oder getesteten Profile.</p>"
+    for name,url,task,files in RESCUE_CATALOG:
+        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: Integration offen</p>'
+    return content+"</section>"
+
+def config_result(result):
+    content = "<section><h2>PXE-Konfiguration</h2><p>"+esc(result.get("message",""))+"</p>"
+    for key,label in (("pxe","Aktive PXE-Konfigurationsdatei"),("tftp","TFTP-Konfigurationsdatei"),("config","Geprüfter Entwurf")):
+        if result.get(key):
+            content += "<h3>"+label+"</h3><pre>"+esc(result[key])+"</pre>"
+    if result.get("draft"):
+        content += "<h3>Gespeicherter Entwurf</h3><pre>"+esc(result["draft"].get("config",""))+"</pre>"
+    return content+"<p>Lokale Übernahme erst nach Stoppen der PXE-/TFTP-Dienste und Prüfung der Isolation.</p></section>"
+
 def pxe_controls(user,token):
     rows = {r[0]:r for r in service_inventory() if r[0] in PXE_UNITS}
     content = "<section><h2>PXE-Dienstverwaltung</h2><p>Start/Neustart benötigen die lokale root-Freigabe und die Bestätigung der tatsächlichen Netzisolation. Stoppen ist ohne Freigabe möglich.</p>"
@@ -750,7 +771,7 @@ def pxe_controls(user,token):
         content += "</div>"
     if user["role"]=="admin":
         content += '<h3>DHCP-Clients</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="leases"><button>DHCP-Leases anzeigen</button></form>'
-        content += '<h3>Konfigurationsvorschau</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="plan"><label>PXE-IP <input name="address" required placeholder="192.168.77.1"></label><label>Modus <select name="mode"><option value="tftp">TFTP</option><option value="dhcp">DHCP</option><option value="proxy">ProxyDHCP</option></select></label><label>Pool von <input name="start"></label><label>Pool bis <input name="end"></label><button>Vorschau erstellen</button></form><p>Die Vorschau speichert keine Konfiguration.</p>'
+        content += '<h3>Konfigurationsverwaltung</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<label>PXE-IP <input name="address" required placeholder="192.168.77.1"></label><label>Modus <select name="mode"><option value="tftp">TFTP</option><option value="dhcp">DHCP</option><option value="proxy">ProxyDHCP</option></select></label><label>Pool von <input name="start"></label><label>Pool bis <input name="end"></label><button name="operation" value="plan">Vorschau erstellen</button> <button name="operation" value="stage-config">Entwurf speichern und prüfen</button></form><form method="post" action="/pxe">\x27+hidden_csrf(token)+\x27<input type="hidden" name="operation" value="config-view"><button>Konfigurationen anzeigen</button></form><p>Entwürfe ändern keine laufenden Dienste. Übernahme nur lokal als root.</p>'
     return content+"</section>"
 
 def pxe_page(user,token):
@@ -759,6 +780,7 @@ def pxe_page(user,token):
     files = boot_library()
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP nur nach lokaler Freigabe starten. Separater HTTP-Bootdienst auf Port 8081. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
     content += pxe_controls(user,token)
+    content += rescue_catalog()
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
     content += "<section><h2>BIOS- und UEFI-Bootdateien</h2><p>iPXE-Binaries aus vertrauenswürdiger Quelle importieren. Formatprüfung ersetzt keine Herstellerprüfsumme. ARM64-Server kann auch x86-Clients bedienen.</p>"+table([("Datei","Status","Bytes")]+loader_inventory())+"<p>TFTP-Konfigurationsvorschau (keine Aktivierung):</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1</pre></section>"
@@ -1016,6 +1038,13 @@ class Handler(BaseHTTPRequestHandler):
                     elif value("operation")=="leases":
                         result = helper_request("leases","openit-pxe.service")
                         self.respond(200 if result.get("ok") else 503,page("DHCP-Leases",lease_view(result)+pxe_page(user,token),user,token_hash(token)))
+                        return
+                    elif value("operation") in ("stage-config","config-view"):
+                        operation = value("operation")
+                        target = json.dumps({"address":value("address"),"mode":value("mode"),"first":value("start"),"last":value("end")}) if operation=="stage-config" else "openit-pxe.service"
+                        result = helper_request(operation,target)
+                        audit(user["username"],operation+(" OK" if result.get("ok") else " Fehler"),"PXE")
+                        self.respond(200 if result.get("ok") else 503,page("PXE-Konfiguration",config_result(result)+pxe_page(user,token),user,token_hash(token)))
                         return
                     elif value("operation")=="plan":
                         mode = value("mode")

@@ -85,3 +85,6 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 
 | OSB-078 | Teilweise implementiert | Hoch | 0.2.7-dev | Kompakte PXE-Dienstverwaltung und gefilterte DHCP-Lease-Übersicht; Praxistest offen |
 | OSB-079 | Offen | Hoch | 0.2.8-dev | Sichere Konfigurationsübernahme, Sicherung und Rettungssystemprofile |
+
+| OSB-080 | Teilweise implementiert | Hoch | 0.2.8-dev | Web-Entwürfe, dnsmasq-Syntaxprüfung, lokale Übernahme und Ein-Generationen-Sicherung; Praxistest offen |
+| OSB-081 | Teilweise implementiert | Hoch | 0.2.8-dev | Rettungskatalog mit Herstellerlinks; Download, Prüfsummen und Bootprofile offen |

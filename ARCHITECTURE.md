@@ -31,3 +31,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.2.6-dev: Helper erweitert um feste PXE-Units, begrenzte Journalabfrage und Dienstaktionen. Start/Neustart erfordern root-eigene lokale Freigabe mit Fingerprint von Unit und Konfiguration, erneute Netzprüfung als unprivilegierter Benutzer und Konfliktprüfung. Physische Isolation bleibt Betreiberpflicht. Keine freien Shellbefehle oder frei wählbare Journalziele; keine Aktivierung beim Systemstart.
 
 0.2.7-dev: privilegierter read-only Lease-Zugriff über festen Helper-Endpunkt, lokale Freigabe und Netzprüfung, festes Lease-Dateiziel ohne Symlink, begrenzte Dateigröße und Ergebniszahl. Keine beliebigen Dateipfade aus dem Web.
+
+0.2.8-dev: strukturierte Web-Entwürfe über den Helper, Generierung als unprivilegierter Benutzer, dnsmasq-Syntaxprüfung, root-eigene atomare Entwurfsdatei. Live-Konfigurationsübernahme und Wiederherstellung nur lokal bei gestoppten PXE/TFTP-Diensten, eine Sicherungsgeneration, Freigabe wird widerrufen.

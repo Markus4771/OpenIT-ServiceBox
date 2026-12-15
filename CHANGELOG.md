@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.8-dev
+- Web-Konfigurationsentwürfe mit dnsmasq-Syntaxprüfung; lokale Übernahme mit Sicherung und erneuter Freigabe; keine automatische Dienstaktivierung.
+- Rettungskatalog mit Herstellerlinks (keine Downloadautomatisierung).
+- 0.2.7-dev Oberfläche und DHCP-Lease-Abfrage praktisch bestätigt.
+
 ## 0.2.7-dev
 - Kompakte PXE-Dienstkarten mit deutschen Bezeichnungen, Status und gemeinsamer Sicherheitsbestätigung je Dienst.
 - Lesende DHCP-Leases, gefiltert auf das lokal freigegebene PXE-Netz, keine Live-Erreichbarkeitsprüfung.

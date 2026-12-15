@@ -17,3 +17,6 @@
 - 0.2.7-dev: Konfigurationsverwaltung, Lease-Übersicht und Rettungsprofile.
 
 - 0.2.7-dev: kompakte PXE-Webverwaltung und lesende DHCP-Lease-Übersicht.
+
+- 0.2.8-dev: Konfigurationsentwürfe, lokale Übernahme und Sicherung, Rettungskatalog.
+- Nächster Meilenstein: geprüfter Clonezilla-Import und echter Rettungsboot.

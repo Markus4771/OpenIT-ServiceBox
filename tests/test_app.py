@@ -217,3 +217,22 @@ class HelperTests(unittest.TestCase):
         html = app.lease_view({"ok":True,"leases":[{"ip":"192.168.77.135","mac":"aa:bb:cc:dd:ee:ff","host":"<test>","expires":0}]})
         self.assertIn("&lt;test&gt;",html)
         self.assertIn("Unbegrenzt",html)
+
+    def test_stage_rejects_raw_config(self):
+        import helper
+        with patch.object(helper,"generate_config") as generate:
+            result = helper.execute("stage-config",'{"config":"port=53"}')
+            self.assertFalse(result["ok"])
+            generate.assert_not_called()
+
+    def test_stage_validated_only(self):
+        import helper
+        with patch.object(helper,"generate_config",return_value="port=0\n"),patch.object(helper,"test_config") as check,patch.object(helper,"atomic_root_write") as write:
+            result = helper.execute("stage-config",'{"address":"192.168.77.1","mode":"tftp","first":"","last":""}')
+            self.assertTrue(result["ok"])
+            check.assert_called_once_with("port=0\n")
+            self.assertEqual(write.call_args.args[0],helper.STAGE)
+
+    def test_rescue_catalog(self):
+        self.assertIn("Clonezilla Live",app.rescue_catalog())
+        self.assertIn("Integration offen",app.rescue_catalog())
