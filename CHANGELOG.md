@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.2-dev
+- Eigenständiger manueller HTTP-Bootdienst, dynamisches iPXE-Menü und Netzprüfung.
+- 0.2.1-dev Update/Healthcheck durch Anwender bestätigt, CI erfolgreich. Boot- und Upload-Praxistests offen. Kein DHCP/TFTP.
+
 ## 0.2.1-dev
 - Browserupload mit Fortschrittsanzeige, SHA256, Speicherreserve, Dateiverwaltung und Löschen inaktiver Bootprofile.
 - Keine automatische ISO-Aufbereitung oder DHCP/TFTP. Praxisprüfung offen.

@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.1-dev: Browserupload, SHA256, Dateiverwaltung, Bootprofile und iPXE-Menü. DHCP/TFTP weiterhin nicht eingerichtet.
+0.2.2-dev: eigenständiger HTTP-Bootdienst, dynamisches iPXE-Menü und lokale Bootbibliothek. DHCP/TFTP weiterhin aus.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -63,3 +63,10 @@ Der temporäre HTTP-Server bietet die gesamte Bibliothek ohne Anmeldung an. Kein
 
 ## Browserupload
 Unter PXE-Boot als Administrator eine Datei wählen. Maximal 16 GiB pro Datei, 2 GiB Speicherreserve, keine Überschreibung; optional Hersteller-SHA256 eingeben. Upload wird gestreamt, nicht im RAM gesammelt. Prüfsumme kann nachträglich berechnet werden. Löschen erfordert Bestätigung; referenzierte Dateien bleiben geschützt. Inaktive Bootprofile können gelöscht werden. Nur vertrauenswürdige Bootdateien importieren. HTTP weiterhin isoliertes Testnetz. Kein automatischer ISO-Boot.
+
+## HTTP-Bootdienst ab 0.2.2-dev
+Die vorherige Anleitung mit python3 -m http.server ist überholt. Eine zweite NIC in einer isolierten Proxmox-Bridge ohne physische Ports einrichten, statische IP 192.168.77.1/24 ohne Gateway vergeben und im Netzwerkmenü Rolle PXE zuweisen. Erst nach manueller Prüfung der Isolation:
+```bash
+sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network
+```
+Client mit statischer IP aus demselben Netz und bereits gestarteter iPXE-Shell: `chain http://192.168.77.1:8081/menu.ipxe`. Keine Verzeichnisauflistung, keine Verwaltungsdaten, dynamisches Menü, Zugriff auf Bootbibliothek ohne Login. Netzprüfung bei jedem Abruf; keine Garantie für physische Isolation oder Schutz gegen alle Routingkonfigurationen. Strg+C beendet den Dienst. Kein DHCP, TFTP, automatischer Start, HTTP-Range oder fertige distributionsspezifische Bootprofile.

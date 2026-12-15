@@ -442,6 +442,78 @@ def delete_boot_profile(entry,actor):
             raise ValueError("Profil fehlt oder ist aktiv")
     audit(actor,"Bootprofil geloescht",str(entry))
 
+def validate_boot_network(address):
+    ip = ipaddress.IPv4Address(address)
+    if not any(ip in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+        raise ValueError("Private IPv4-Adresse erforderlich")
+    selected = [(name,mac) for name,status,mac in interfaces() if status=="up" and network_roles().get(name)==(mac,"pxe")]
+    if len(selected)!=1:
+        raise ValueError("Genau eine aktive PXE-Schnittstelle erforderlich")
+    name,mac = selected[0]
+    def ip_json(*args):
+        return json.loads(subprocess.run(["/usr/sbin/ip","-j",*args],capture_output=True,text=True,timeout=5,check=True).stdout)
+    for family in ("-4","-6"):
+        if any(r.get("dev")==name for r in ip_json(family,"route","show","default")):
+            raise ValueError("PXE-Schnittstelle hat eine Standardroute")
+    rows = ip_json("-4","address","show")
+    matches = [ipaddress.IPv4Interface(str(x["local"])+"/"+str(x["prefixlen"])) for r in rows if r["ifname"]==name for x in r.get("addr_info",[]) if x.get("local")==str(ip)]
+    if len(matches)!=1 or not 16<=matches[0].network.prefixlen<=30:
+        raise ValueError("Adresse muss auf PXE-Schnittstelle liegen (/16 bis /30)")
+    network = matches[0].network
+    for r in rows:
+        if r["ifname"]!=name:
+            for x in r.get("addr_info",[]):
+                if x.get("family")=="inet" and network.overlaps(ipaddress.IPv4Interface(str(x["local"])+"/"+str(x["prefixlen"])).network):
+                    raise ValueError("PXE-Netz überschneidet sich mit anderer Schnittstelle")
+    return network
+
+class BootHTTPHandler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(30)
+
+    def do_GET(self):
+        try:
+            network = validate_boot_network(self.server.server_address[0])
+            if network!=self.server.boot_network or ipaddress.IPv4Address(self.client_address[0]) not in network:
+                self.send_error(403)
+                return
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError):
+            self.send_error(503)
+            return
+        path = urlsplit(self.path).path
+        if path=="/menu.ipxe":
+            body = boot_menu().encode()
+            self.send_response(200)
+            self.send_header("Content-Type","text/plain")
+            self.send_header("Content-Length",str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        name = path.removeprefix("/")
+        try:
+            if not valid_boot_name(name):
+                raise ValueError()
+            p = boot_file(name)
+            with p.open("rb") as stream:
+                size = os.fstat(stream.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type","application/octet-stream")
+                self.send_header("Content-Length",str(size))
+                self.end_headers()
+                shutil.copyfileobj(stream,self.wfile,1024*1024)
+        except (ValueError,FileNotFoundError):
+            self.send_error(404)
+        except (BrokenPipeError,ConnectionResetError,TimeoutError):
+            pass
+
+def serve_boot(address):
+    network = validate_boot_network(address)
+    with ThreadingHTTPServer((address,8081),BootHTTPHandler) as server:
+        server.boot_network = network
+        print("Boot-HTTP aktiv: http://"+address+":8081/menu.ipxe",flush=True)
+        server.serve_forever()
+
 def boot_root():
     return STATE / "boot-library"
 
@@ -549,7 +621,8 @@ def pxe_page(user,token):
     rows = interfaces()
     roles = network_roles()
     files = boot_library()
-    content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP aus. Bootdateien werden nur über einen separat manuell gestarteten HTTP-Testserver angeboten.</p></section>"
+    content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP aus. Separater HTTP-Bootdienst auf Port 8081, manuell über Konsole starten. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
+    content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
     usage = shutil.disk_usage(boot_root())
     content += "<section><h2>Dateiverwaltung</h2><p>Freier Speicher: "+str(round(usage.free/1024**3,1))+" GiB. Uploadlimit 16 GiB, Mindestreserve 2 GiB.</p>"
@@ -836,9 +909,18 @@ def main():
     bind = sub.add_parser("set-bind")
     bind.add_argument("address",choices=["127.0.0.1","0.0.0.0"])
     sub.add_parser("export-boot-menu")
+    boot = sub.add_parser("serve-boot")
+    boot.add_argument("address")
+    boot.add_argument("--isolated-test-network",action="store_true",required=True)
     args = parser.parse_args()
     init_db()
     boot_root().mkdir(mode=0o700,exist_ok=True)
+    if args.command=="serve-boot":
+        try:
+            serve_boot(args.address)
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError) as exc:
+            parser.error(str(exc))
+        return
     if args.command=="export-boot-menu":
         print(boot_menu(),end="")
         return

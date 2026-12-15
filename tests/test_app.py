@@ -108,6 +108,14 @@ class AppTests(unittest.TestCase):
         app.delete_boot_file("test.iso","admin")
         self.assertFalse((app.boot_root()/"test.iso").exists())
 
+    def test_boot_network_rejects_public_or_missing_role(self):
+        for addr in ("0.0.0.0","127.0.0.1","8.8.8.8"):
+            with self.assertRaises(ValueError):
+                app.validate_boot_network(addr)
+        with patch.object(app,"interfaces",return_value=[]):
+            with self.assertRaises(ValueError):
+                app.validate_boot_network("192.168.77.1")
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

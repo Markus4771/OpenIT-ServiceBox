@@ -19,3 +19,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.2.0-dev: additive Tabelle boot_entries, lokale Bibliothek unter STATE/boot-library, nur flache sichere Dateinamen, keine Symlinks, Kernelparameter mit eingeschränktem Zeichensatz. Admin/CSRF für Profiländerungen; keine automatischen Bootdienste. Menüexport durch Dienstbenutzer; temporärer HTTP-Testserver ausschließlich manuell im isolierten Netz. ISO-Inventar ist kein ISO-Boot.
 
 0.2.1-dev: authentifizierter Admin-Raw-Upload mit CSRF-Header, begrenzter Dateigröße, Speicherreserve, SHA256 beim Streaming und atomarer Veröffentlichung ohne Überschreibung. Keine Ausführung hochgeladener Dateien. Dateilöschung blockiert referenzierte Dateien. DHCP/TFTP bleiben aus.
+
+0.2.2-dev: separater unprivilegierter HTTP-Prozess auf expliziter privater IPv4-Adresse Port 8081, aktive MAC-gebundene PXE-Rolle, keine Standardroute, keine überlappenden IPv4-Netze, Prüfung auch bei Requests. Nur lokale Bootdateien und dynamisches Menü, keine Verzeichnisauflistung. Manuelle Isolationsbestätigung erforderlich, keine Garantie der physischen Isolation. Kein automatischer Dienststart.
