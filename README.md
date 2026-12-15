@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.1.7-dev: Softwarecenter, lokaler privilegierter Helper, eingeschränkte Dienstaktionen und PXE-Vorbereitung. Keine Produktivfreigabe.
+0.2.0-dev: lokale Bootbibliothek, ISO-Inventar, persistente Bootprofile und generiertes iPXE-Menü. Noch kein automatischer PXE-Start.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -36,3 +36,27 @@ Unter /system werden feste Dienstnamen lesend abgefragt. Es werden keine Dienste
 
 ## Update ab 0.1.5-dev
 Zwingend zuerst `git pull --ff-only`, dann `sudo bash update.sh`. Der alte Updater installiert den Helper nicht. Der neue Updater sichert die SQLite-Datenbank (manuelle Wiederherstellung), installiert die Helper-Unit und prüft den Webdienst. Die Paketinstallation ist absichtlich restriktiv: nicht freigegebene Abhängigkeiten werden abgewiesen. Nur FreshClam-Dienstaktionen; keine DHCP-/TFTP-Aktivierung. PXE zeigt zunächst ein Beispielmenü, kein Netzwerkboot. HTTP weiterhin nur isoliertes Testnetz.
+
+## Lokale Bootbibliothek und erster manueller iPXE-Test
+
+Dateien aus vertrauenswürdigen Quellen herunterladen und Prüfsummen selbst gegen Herstellerangaben prüfen. Keine Kundendaten in der Bootbibliothek ablegen. ISO-Dateien werden nur erfasst. Für Linux-Bootprofile sind extrahierter Kernel, Initrd und distributionsspezifische Parameter erforderlich.
+
+```bash
+sudo install -d -m 0700 -o openit-servicebox -g openit-servicebox /var/lib/openit-servicebox/boot-library
+sudo install -m 0600 -o openit-servicebox -g openit-servicebox /PFAD/ZUM/KERNEL /var/lib/openit-servicebox/boot-library/vmlinuz
+sudo install -m 0600 -o openit-servicebox -g openit-servicebox /PFAD/ZUR/INITRD /var/lib/openit-servicebox/boot-library/initrd.img
+```
+
+Unter PXE-Boot ein Profil anlegen und aktivieren. Das Menü exportieren:
+
+```bash
+sudo -u openit-servicebox sh -c 'python3 /opt/openit-servicebox/current/app.py export-boot-menu > /var/lib/openit-servicebox/boot-library/menu.ipxe'
+```
+
+Nur in einem tatsächlich isolierten Testnetz mit eigener statischer IPv4-Adresse (Beispiel 192.168.77.1, nicht die Managementadresse) temporär:
+
+```bash
+sudo -u openit-servicebox python3 -m http.server 8081 --bind 192.168.77.1 --directory /var/lib/openit-servicebox/boot-library
+```
+
+Der temporäre HTTP-Server bietet die gesamte Bibliothek ohne Anmeldung an. Keine vertraulichen Dateien ablegen; nach dem Test Strg+C. In einem bereits gestarteten iPXE-Client mit passender IP-Konfiguration `chain http://192.168.77.1:8081/menu.ipxe`. Bootparameter müssen zur Distribution passen. Kein DHCP, TFTP, Secure Boot oder ISO-Chainloading eingerichtet. BIOS/UEFI-iPXE-Binaries und vollständige Rettungssystemprofile sind noch offen.

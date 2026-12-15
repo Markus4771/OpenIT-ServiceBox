@@ -74,6 +74,23 @@ class AppTests(unittest.TestCase):
     def test_system_checks(self):
         self.assertIn(("SQLite","OK"),app.system_checks())
 
+    def test_boot_profiles(self):
+        app.boot_root().mkdir()
+        (app.boot_root()/"vmlinuz").write_bytes(b"test")
+        (app.boot_root()/"initrd.img").write_bytes(b"test")
+        app.add_boot_entry("Test Linux","vmlinuz","initrd.img","quiet","admin")
+        entry = app.boot_entries()[0]["id"]
+        self.assertNotIn("kernel vmlinuz",app.boot_menu())
+        app.toggle_boot_entry(entry,1,"admin")
+        self.assertIn("kernel vmlinuz quiet",app.boot_menu())
+        self.assertIn("initrd initrd.img",app.boot_menu())
+        with self.assertRaises(ValueError):
+            app.add_boot_entry("Test","../secret","","","admin")
+        with self.assertRaises(ValueError):
+            app.add_boot_entry("Test","vmlinuz","","quiet; shell","admin")
+        (app.boot_root()/"vmlinuz").unlink()
+        self.assertNotIn("kernel vmlinuz",app.boot_menu())
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

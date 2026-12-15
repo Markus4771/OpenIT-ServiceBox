@@ -19,6 +19,7 @@ import subprocess
 import logging
 import socket
 import ipaddress
+import stat
 from contextlib import contextmanager
 
 VERSION = Path(__file__).with_name("VERSION").read_text().strip()
@@ -63,6 +64,7 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, count INTEGER, until INTEGER);
+        CREATE TABLE IF NOT EXISTS boot_entries (id INTEGER PRIMARY KEY, title TEXT NOT NULL, kernel TEXT NOT NULL, initrd TEXT NOT NULL, args TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS network_roles (interface TEXT PRIMARY KEY, mac TEXT NOT NULL, role TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS module_preferences (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
         CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
@@ -371,14 +373,102 @@ def software_page(user, token):
         rows.append("<tr><td>"+name+"</td><td>"+esc(status)+"</td><td>"+action+"</td></tr>")
     return "<h1>Softwarecenter</h1><section><p>Nur freigegebene Pakete aus den konfigurierten Debian-Quellen. DHCP, TFTP, Samba und andere Netzwerkdienste bleiben von der automatischen Installation ausgeschlossen.</p><table><tr><th>Paket</th><th>Version</th><th>Aktion</th></tr>"+"".join(rows)+"</table></section>"
 
-def boot_menu():
-    # A preliminary local menu, not a PXE server or an ISO chainloader.
-    return "#!ipxe\nmenu OpenIT-ServiceBox\nitem shell iPXE Shell\nitem exit Boot verlassen\nchoose --default exit --timeout 10000 selected || exit\ngoto ${selected}\n:shell\nshell\nexit\n:exit\nexit\n"
+def boot_root():
+    return STATE / "boot-library"
 
-def pxe_page():
+def boot_file(name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",name) or name in (".",".."):
+        raise ValueError("Ungültiger Dateiname")
+    p = boot_root()/name
+    if p.is_symlink() or not p.is_file():
+        raise ValueError("Datei nicht vorhanden")
+    return p
+
+def boot_entries():
+    with db() as c:
+        return c.execute("SELECT * FROM boot_entries ORDER BY id").fetchall()
+
+def add_boot_entry(title,kernel,initrd,args,actor):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,79}",title):
+        raise ValueError("Ungültiger Titel")
+    if len(args)>512 or not re.fullmatch(r"[A-Za-z0-9 /.,_:=+@%-]*",args):
+        raise ValueError("Ungültige Kernelparameter")
+    for name in (kernel,initrd):
+        if name:
+            boot_file(name)
+    if not kernel or kernel.lower().endswith(".iso"):
+        raise ValueError("Kernel erforderlich; ISO ist kein Kernel")
+    with db() as c:
+        c.execute("INSERT INTO boot_entries(title,kernel,initrd,args) VALUES (?,?,?,?)",(title,kernel,initrd,args))
+    audit(actor,"Bootprofil angelegt",title)
+
+def toggle_boot_entry(entry,enabled,actor):
+    if enabled not in (0,1):
+        raise ValueError("Ungültiger Status")
+    with db() as c:
+        row = c.execute("SELECT * FROM boot_entries WHERE id=?",(entry,)).fetchone()
+        if not row:
+            raise ValueError("Profil fehlt")
+        if enabled:
+            boot_file(row["kernel"])
+            if row["initrd"]:
+                boot_file(row["initrd"])
+        c.execute("UPDATE boot_entries SET enabled=? WHERE id=?",(enabled,entry))
+    audit(actor,"Bootprofil geändert",str(entry))
+
+def boot_menu():
+    entries = []
+    for row in boot_entries():
+        if not row["enabled"]:
+            continue
+        try:
+            boot_file(row["kernel"])
+            if row["initrd"]:
+                boot_file(row["initrd"])
+        except ValueError:
+            continue
+        entries.append(row)
+    lines = ["#!ipxe","menu OpenIT-ServiceBox","item exit Boot verlassen"]
+    for row in entries:
+        lines.append("item entry"+str(row["id"])+" "+row["title"])
+    lines += ["choose --default exit --timeout 15000 selected || exit","goto ${selected}",":exit","exit"]
+    for row in entries:
+        lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" || exit"]
+        if row["initrd"]:
+            lines.append("initrd "+row["initrd"]+" || exit")
+        lines += ["boot || exit","exit"]
+    return "\n".join(lines)+"\n"
+
+def boot_library():
+    root = boot_root()
+    if not root.is_dir():
+        return []
+    result = []
+    for p in sorted(root.iterdir()):
+        try:
+            boot_file(p.name)
+            result.append((p.name,round(p.stat().st_size/1024**2,2),"ISO-Archiv" if p.suffix.lower()==".iso" else "Bootdatei"))
+        except (OSError,ValueError):
+            continue
+    return result
+
+def pxe_page(user,token):
     rows = interfaces()
     roles = network_roles()
-    return "<h1>PXE-Boot</h1><section><h2>Vorbereitung</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP und TFTP sind nicht eingerichtet. Das lokale iPXE-Beispielmenü kann geprüft werden, startet aber noch keine Rettungssysteme.</p><pre>"+esc(boot_menu())+"</pre></section>"
+    files = boot_library()
+    content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP aus. Bootdateien werden nur über einen separat manuell gestarteten HTTP-Testserver angeboten.</p></section>"
+    content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
+    content += "<section><h2>Bootprofile</h2><table><tr><th>Titel</th><th>Kernel</th><th>Initrd</th><th>Parameter</th><th>Status</th></tr>"
+    for row in boot_entries():
+        action = "Aktiv" if row["enabled"] else "Inaktiv"
+        if user["role"]=="admin":
+            action += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="toggle"><input type="hidden" name="id" value="'+str(row["id"])+'"><input type="hidden" name="enabled" value="'+("0" if row["enabled"] else "1")+'"><button>Umschalten</button></form>'
+        content += "<tr>"+"".join("<td>"+esc(row[key])+"</td>" for key in ("title","kernel","initrd","args"))+"<td>"+action+"</td></tr>"
+    content += "</table>"
+    if user["role"]=="admin":
+        options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in files if typ!="ISO-Archiv")
+        content += '<h3>Profil hinzufügen</h3><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="add"><label>Titel <input name="title" required maxlength="80"></label><label>Kernel <select name="kernel" required>'+options+'</select></label><label>Initrd <select name="initrd"><option value="">Keine</option>'+options+'</select></label><label>Kernelparameter <input name="args" maxlength="512"></label><button>Profil speichern</button></form>'
+    return content+"</section><section><h2>iPXE-Menü (Vorschau)</h2><pre>"+esc(boot_menu())+"</pre><p>Manueller Export über die Serverkonsole: app.py export-boot-menu. Noch kein automatischer Netzwerkboot.</p></section>"
 
 def uptime():
     seconds = int(float(Path("/proc/uptime").read_text().split()[0]))
@@ -508,7 +598,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path=="/software":
             content = software_page(user,token)
         elif path=="/pxe":
-            content = pxe_page()
+            content = pxe_page(user,token)
         elif path=="/system":
             content = system_page(user,token)
         elif path=="/network":
@@ -559,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             token = new_session(username)
             self.redirect("/",(("Set-Cookie","osb_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800"),("Set-Cookie","osb_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")))
-        elif self.path in ("/modules","/users","/network","/software","/service-action"):
+        elif self.path in ("/modules","/users","/network","/software","/service-action","/pxe"):
             token = self.cookie("osb_session")
             user = session_user(token)
             if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),value("csrf")):
@@ -577,6 +667,13 @@ class Handler(BaseHTTPRequestHandler):
                     audit(user["username"],action+(" OK" if result.get("ok") else " Fehler"),target)
                     self.respond(200 if result.get("ok") else 503,page("Ergebnis","<section><h1>Ergebnis</h1><pre>"+esc(result.get("message","Unbekannt"))+"</pre><a href=\"/software\">Softwarecenter</a> · <a href=\"/system\">System</a></section>",user,token_hash(token)))
                     return
+                elif self.path=="/pxe":
+                    if value("operation")=="add":
+                        add_boot_entry(value("title"),value("kernel"),value("initrd"),value("args"),user["username"])
+                    elif value("operation")=="toggle":
+                        toggle_boot_entry(int(value("id")),int(value("enabled")),user["username"])
+                    else:
+                        raise ValueError("Ungültige Aktion")
                 elif self.path=="/network":
                     set_network_role(value("interface"),value("role"),user["username"])
                 else:
@@ -605,8 +702,13 @@ def main():
     add.add_argument("--role",choices=ROLES,default="technician")
     bind = sub.add_parser("set-bind")
     bind.add_argument("address",choices=["127.0.0.1","0.0.0.0"])
+    sub.add_parser("export-boot-menu")
     args = parser.parse_args()
     init_db()
+    boot_root().mkdir(mode=0o700,exist_ok=True)
+    if args.command=="export-boot-menu":
+        print(boot_menu(),end="")
+        return
     if args.command=="create-user":
         password = getpass.getpass("Neues Passwort: ")
         if password!=getpass.getpass("Passwort wiederholen: "):

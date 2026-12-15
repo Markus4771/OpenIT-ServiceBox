@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.0-dev
+- Lokale Bootbibliothek und ISO-Inventar, persistente Kernel/Initrd-Profile, Aktivierung, iPXE-Menüvorschau und Konsolenexport.
+- Manueller HTTP-Test dokumentiert. Keine DHCP/TFTP-Aktivierung, kein Browserupload und keine fertig getesteten Rettungssysteme.
+- Dashboard 0.1.7-dev vom Anwender bestätigt; Helper-Test offen.
+
 ## 0.1.7-dev
 - Softwarecenter, restriktiver Unix-Socket-Helper, FreshClam-Dienstaktionen, SQLite-Backup vor Update, PXE-Vorbereitungsseite.
 - Keine automatische DHCP/TFTP-Installation oder Aktivierung; keine funktionale ISO-Bootkette. Praxis- und Sicherheitstests offen.
