@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenIT-ServiceBox HTTP Boot Server
+After=network-online.target openit-servicebox.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=openit-servicebox
+Group=openit-servicebox
+WorkingDirectory=/opt/openit-servicebox/current
+EnvironmentFile=/etc/openit-servicebox/boot.env
+ExecStart=/usr/bin/python3 /opt/openit-servicebox/current/app.py serve-boot ${BOOT_ADDRESS} --isolated-test-network
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/openit-servicebox
+UMask=0077
+[Install]
+WantedBy=multi-user.target

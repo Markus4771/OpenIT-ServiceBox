@@ -5,5 +5,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash -n install.sh update.sh
+      - run: for script in install.sh update.sh pxe-prepare.sh; do bash -n "$script" || exit 1; done
       - run: python3 -m unittest discover -s tests -v

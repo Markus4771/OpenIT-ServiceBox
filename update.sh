@@ -9,6 +9,8 @@ old="$(readlink -f "$base/current")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 git clone --depth 1 --branch main https://github.com/Markus4771/OpenIT-ServiceBox.git "$tmp/repo"
+apt-get update
+bash "$tmp/repo/pxe-prepare.sh"
 rel="$(mktemp -d "$base/releases/update.XXXXXXXX")"
 chmod 0755 "$rel"
 install -m 0644 "$tmp/repo/app.py" "$tmp/repo/helper.py" "$tmp/repo/VERSION" "$rel/"

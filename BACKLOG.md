@@ -74,3 +74,6 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-070 | Implementiert | Hoch | 0.2.2-dev | Separater manueller HTTP-Bootdienst, dynamisches Menü, Netzprüfung (Praxistest offen) |
 | OSB-071 | Teilweise implementiert | Hoch | 0.2.3-dev | BIOS/UEFI-Bootloaderinventar, rudimentäre Formatprüfung, TFTP-Konfigurationsvorschau; echter Boot offen |
 | OSB-072 | Teilweise implementiert | Hoch | 0.2.4-dev | DHCP-/ProxyDHCP-Vorschau, Adressbereichsprüfung, Architektur-Tags, lokale UDP-Listener-Prüfung; dnsmasq- und Praxistest offen |
+
+| OSB-073 | Teilweise implementiert | Hoch | 0.2.5-dev | PXE-Pakete, Bootloader und systemd-Units per Install/Update; manueller BIOS-PXE-Boot bestätigt, Automatisierungstest offen |
+| OSB-074 | Offen | Hoch | 0.2.6-dev | Sichere PXE-Web-Dienstverwaltung, Konfigurationsübernahme, Protokolle und UEFI-Test |

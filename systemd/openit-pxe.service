@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenIT-ServiceBox PXE Server
+After=network-online.target openit-boot.service
+Wants=network-online.target
+Conflicts=openit-tftp.service
+ConditionPathExists=/etc/openit-servicebox/pxe.conf
+Requires=openit-boot.service
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/dnsmasq --test --conf-file=/etc/openit-servicebox/pxe.conf
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/openit-servicebox/pxe.conf
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

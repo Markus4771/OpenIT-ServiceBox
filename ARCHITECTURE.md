@@ -25,3 +25,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.2.3-dev: Bootloaderinventar für BIOS x86, UEFI x86-64 und ARM64; PE-Header-Vorprüfung bei EFI, BIOS nur Mindestgröße. boot-plan erzeugt nach Netzprüfung eine TFTP-only-Konfigurationsvorschau auf stdout, keine privilegierte Aktion. Keine Bootloader gebündelt, keine Dienste aktiviert.
 
 0.2.4-dev: dhcp-plan generiert ausschließlich Text nach PXE-Netzprüfung; DHCP-Pool innerhalb nutzbarer Adressen, Serveradresse ausgeschlossen, maximal 1024 Adressen. ProxyDHCP ohne Adressvergabe. Architektur-Tags und iPXE-Erkennung; Proxy-Chainloading noch praktisch zu prüfen. Lokale UDP-Listener-Abfrage, keine externe DHCP-Erkennung. Keine Aktivierung.
+
+0.2.5-dev: root-seitige PXE-Vorbereitung, separate root-eigene TFTP-Dateien unter /srv/openit-servicebox/tftp, private HTTP-Bibliothek. Bestehende Dateien und Units bleiben erhalten. Keine automatische Aktivierung; manuelle Freigabe und Netzprüfung erforderlich. APT ist nicht transaktional zum Code-Rollback.

@@ -9,3 +9,6 @@
 - 0.8.0: Windows/Server/Monitoring/Telefonie.
 - 0.9.0: Kunden, Berichte, Integrationen, zentrale Verwaltung.
 - 1.0.0: Produktivfreigabe nach Sicherheits- und Plattformtests.
+
+- 0.2.5-dev: reproduzierbare PXE-Vorbereitung; BIOS-Praxistest bereits manuell bestätigt.
+- 0.2.6-dev: abgesicherte Dienstverwaltung, UEFI-Test, Rettungsprofile.

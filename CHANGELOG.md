@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.5-dev
+- Install/Update bereiten PXE-Pakete, Bootloader und drei systemd-Units vor, ohne bestehende manuelle Konfigurationen zu überschreiben oder PXE-Dienste zu aktivieren.
+- TFTP-Vorschau verwendet separates /srv-Verzeichnis. BIOS-PXE-Menü in manueller Proxmox-Testinstallation bestätigt; neue Automatisierung, UEFI und ARM64 noch offen.
+
 ## 0.2.4-dev
 - DHCP-/ProxyDHCP-Konfigurationsvorschau, Poolvalidierung, Architekturzuordnung, iPXE-Erkennung und lokale UDP-Portprüfung.
 - Keine Dienstaktivierung, keine externe DHCP-Erkennung, dnsmasq-Syntax und Boot-Praxistest offen. CI 0.2.3-dev erfolgreich.

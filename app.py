@@ -540,8 +540,8 @@ def boot_plan(address):
         raise ValueError("Schnittstellenname nicht unterstützt")
     return "\n".join([
         "# TFTP-only preview; no DHCP range or DNS listener",
-        "port=0","interface="+name,"listen-address="+address,"bind-interfaces",
-        "enable-tftp="+name,"tftp-root=/var/lib/openit-servicebox/boot-library",
+        "port=0","interface="+name,"except-interface=lo","listen-address="+address,"bind-interfaces",
+        "enable-tftp="+name,"tftp-root=/srv/openit-servicebox/tftp",
         "# DHCP must be configured separately by an authorized administrator.",
         "# BIOS x86: undionly.kpxe",
         "# UEFI x86-64: ipxe.efi",

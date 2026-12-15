@@ -18,6 +18,7 @@ install -m 0644 "$src/app.py" "$src/helper.py" "$src/VERSION" "$rel/"
 ln -s "$rel" "$base/current"
 install -m 0644 "$src/systemd/openit-servicebox.service" /etc/systemd/system/openit-servicebox.service
 install -m 0644 "$src/systemd/openit-helper.service" /etc/systemd/system/openit-helper.service
+bash "$src/pxe-prepare.sh"
 systemctl daemon-reload
 systemctl enable --now openit-helper
 systemctl enable --now openit-servicebox

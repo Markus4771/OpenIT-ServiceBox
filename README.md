@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.4-dev: DHCP-/ProxyDHCP-Konfigurationsvorschau und lokale UDP-Portprüfung. Keine automatische Dienstaktivierung.
+0.2.5-dev: automatische PXE-Paket- und Dienstvorbereitung; manueller BIOS-PXE-Test erfolgreich. Keine automatische PXE-Aktivierung.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -83,3 +83,8 @@ sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py dhcp-pla
 sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py dhcp-plan 192.168.77.1 proxy
 ```
 Die Ausgabe ist eine nicht validierte dnsmasq-Konfigurationsvorlage; vor Verwendung dnsmasq-Syntax, TFTP-Dateirechte und tatsächliche Netzisolation prüfen. DHCP-Modus vergibt IPs ohne Router/DNS-Optionen. ProxyDHCP setzt vorhandenen DHCP voraus, iPXE benötigt dort ein eingebettetes Skript oder manuellen chain-Befehl. Lokale Portprüfung erkennt keine entfernten DHCP-Server. Keine Dienste werden installiert oder gestartet.
+
+## PXE-Vorbereitung ab 0.2.5-dev
+Install und Update installieren dnsmasq-base (nicht dnsmasq), ipxe, tftp-hpa und iproute2. Verfügbare Paket-Bootloader werden in /srv/openit-servicebox/tftp und die private Bootbibliothek kopiert, fehlende Dateien gemeldet. Vorhandene Dateien, manuelle Units und Konfigurationen bleiben unverändert. Kein automatischer Bootloader-Ersatz, keine Aktivierung oder Neustarts der PXE-Dienste durch das Update. APT-Änderungen werden nicht durch Code-Rollback zurückgenommen. Internet für Paketinstallation erforderlich.
+Neue Units: openit-boot, openit-tftp, openit-pxe. Für die neue HTTP-Unit muss root /etc/openit-servicebox/boot.env mit BOOT_ADDRESS=<statische PXE-IP> anlegen. TFTP- und PXE-Unit benötigen die jeweils manuell geprüfte tftp.conf bzw. pxe.conf unter /etc/openit-servicebox. Erzeuge Vorschauen per boot-plan/dhcp-plan wie oben, prüfe Isolation, Rechte, Ports und dnsmasq --test --conf-file=... vor Start. Nur im dedizierten isolierten Netz manuell starten, nicht aktivieren. Vorhandene manuelle Units werden bewusst nicht überschrieben; ihre Konfiguration ist lokal zu prüfen. PXE und TFTP sind gegenseitig exklusiv.
+Der Nutzer bestätigte am 15.12.2026 den BIOS-PXE-Boot bis zum eigenen iPXE-Menü in Proxmox mit manuell eingerichteten Diensten. UEFI, ARM64, ProxyDHCP, Rettungssysteme, Web-Steuerung und Installation/Update dieser Version sind noch nicht praktisch bestätigt.
