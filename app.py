@@ -507,6 +507,48 @@ class BootHTTPHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError,TimeoutError):
             pass
 
+BOOT_LOADERS = ("undionly.kpxe","ipxe.efi","ipxe-arm64.efi")
+
+def loader_inventory():
+    rows = []
+    for name in BOOT_LOADERS:
+        try:
+            p = boot_file(name)
+            with p.open("rb") as stream:
+                header = stream.read(4096)
+            # Basic format screening, not proof of authenticity or bootability.
+            if name.endswith(".efi"):
+                offset = int.from_bytes(header[60:64],"little")
+                machine = 0xaa64 if name=="ipxe-arm64.efi" else 0x8664
+                valid = (len(header)>=64 and header[:2]==b"MZ" and offset>=64
+                         and header[offset:offset+4]==b"PE\x00\x00"
+                         and header[offset+4:offset+6]==machine.to_bytes(2,"little"))
+            else:
+                valid = len(header)>=512
+            rows.append((name,"Formatvorprüfung OK" if valid else "Format ungeprüft/abweichend",p.stat().st_size))
+        except (ValueError,OSError):
+            rows.append((name,"Fehlt",0))
+    return rows
+
+def boot_plan(address):
+    network = validate_boot_network(address)
+    # Configuration preview only: no files written, no daemons started.
+    address = str(ipaddress.IPv4Address(address))
+    role = network_roles()
+    name = next(n for n,s,m in interfaces() if s=="up" and role.get(n)==(m,"pxe"))
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}",name):
+        raise ValueError("Schnittstellenname nicht unterstützt")
+    return "\n".join([
+        "# TFTP-only preview; no DHCP range or DNS listener",
+        "port=0","interface="+name,"listen-address="+address,"bind-interfaces",
+        "enable-tftp="+name,"tftp-root=/var/lib/openit-servicebox/boot-library",
+        "# DHCP must be configured separately by an authorized administrator.",
+        "# BIOS x86: undionly.kpxe",
+        "# UEFI x86-64: ipxe.efi",
+        "# UEFI ARM64: ipxe-arm64.efi (if supported by firmware)",
+        "# Already running iPXE: http://"+address+":8081/menu.ipxe",
+        "# Test subnet: "+str(network),""])
+
 def serve_boot(address):
     network = validate_boot_network(address)
     with ThreadingHTTPServer((address,8081),BootHTTPHandler) as server:
@@ -624,6 +666,7 @@ def pxe_page(user,token):
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP aus. Separater HTTP-Bootdienst auf Port 8081, manuell über Konsole starten. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
+    content += "<section><h2>BIOS- und UEFI-Bootdateien</h2><p>iPXE-Binaries aus vertrauenswürdiger Quelle importieren. Formatprüfung ersetzt keine Herstellerprüfsumme. ARM64-Server kann auch x86-Clients bedienen.</p>"+table([("Datei","Status","Bytes")]+loader_inventory())+"<p>TFTP-Konfigurationsvorschau (keine Aktivierung):</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1</pre></section>"
     usage = shutil.disk_usage(boot_root())
     content += "<section><h2>Dateiverwaltung</h2><p>Freier Speicher: "+str(round(usage.free/1024**3,1))+" GiB. Uploadlimit 16 GiB, Mindestreserve 2 GiB.</p>"
     if user["role"]=="admin":
@@ -909,12 +952,20 @@ def main():
     bind = sub.add_parser("set-bind")
     bind.add_argument("address",choices=["127.0.0.1","0.0.0.0"])
     sub.add_parser("export-boot-menu")
+    plan = sub.add_parser("boot-plan")
+    plan.add_argument("address")
     boot = sub.add_parser("serve-boot")
     boot.add_argument("address")
     boot.add_argument("--isolated-test-network",action="store_true",required=True)
     args = parser.parse_args()
     init_db()
     boot_root().mkdir(mode=0o700,exist_ok=True)
+    if args.command=="boot-plan":
+        try:
+            print(boot_plan(args.address),end="")
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError,StopIteration) as exc:
+            parser.error(str(exc))
+        return
     if args.command=="serve-boot":
         try:
             serve_boot(args.address)

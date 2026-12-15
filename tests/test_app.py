@@ -116,6 +116,27 @@ class AppTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.validate_boot_network("192.168.77.1")
 
+    def test_loader_inventory(self):
+        app.boot_root().mkdir()
+        self.assertEqual(len(app.loader_inventory()),3)
+        (app.boot_root()/"ipxe.efi").write_bytes(b"bad")
+        self.assertEqual(app.loader_inventory()[1][1],"Format ungeprüft/abweichend")
+        data = bytearray(512)
+        data[:2] = b"MZ"
+        data[60:64] = (128).to_bytes(4,"little")
+        data[128:132] = b"PE\x00\x00"
+        data[132:134] = (0x8664).to_bytes(2,"little")
+        (app.boot_root()/"ipxe.efi").write_bytes(data)
+        self.assertEqual(app.loader_inventory()[1][1],"Formatvorprüfung OK")
+
+    def test_boot_plan(self):
+        import ipaddress
+        with patch.object(app,"validate_boot_network",return_value=ipaddress.IPv4Network("192.168.77.0/24")), patch.object(app,"network_roles",return_value={"eth1":("aa","pxe")}), patch.object(app,"interfaces",return_value=[("eth1","up","aa")]):
+            plan = app.boot_plan("192.168.77.1")
+            self.assertIn("port=0",plan)
+            self.assertIn("enable-tftp=eth1",plan)
+            self.assertNotIn("dhcp-range=",plan)
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

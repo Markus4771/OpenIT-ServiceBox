@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.3-dev
+- BIOS/UEFI-Bootloaderinventar, einfache Formatprüfung, TFTP-only-Konfigurationsvorschau.
+- Keine TFTP/DHCP-Aktivierung oder bestätigte Bootfähigkeit. CI 0.2.2-dev erfolgreich.
+
 ## 0.2.2-dev
 - Eigenständiger manueller HTTP-Bootdienst, dynamisches iPXE-Menü und Netzprüfung.
 - 0.2.1-dev Update/Healthcheck durch Anwender bestätigt, CI erfolgreich. Boot- und Upload-Praxistests offen. Kein DHCP/TFTP.

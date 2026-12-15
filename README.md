@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.2-dev: eigenständiger HTTP-Bootdienst, dynamisches iPXE-Menü und lokale Bootbibliothek. DHCP/TFTP weiterhin aus.
+0.2.3-dev: BIOS-/UEFI-Bootdateiinventar, TFTP-Konfigurationsvorschau, HTTP-Bootdienst und ISO-Verwaltung.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -70,3 +70,8 @@ Die vorherige Anleitung mit python3 -m http.server ist überholt. Eine zweite NI
 sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network
 ```
 Client mit statischer IP aus demselben Netz und bereits gestarteter iPXE-Shell: `chain http://192.168.77.1:8081/menu.ipxe`. Keine Verzeichnisauflistung, keine Verwaltungsdaten, dynamisches Menü, Zugriff auf Bootbibliothek ohne Login. Netzprüfung bei jedem Abruf; keine Garantie für physische Isolation oder Schutz gegen alle Routingkonfigurationen. Strg+C beendet den Dienst. Kein DHCP, TFTP, automatischer Start, HTTP-Range oder fertige distributionsspezifische Bootprofile.
+
+## BIOS/UEFI-Vorbereitung
+Importiere geprüfte iPXE-Binaries unter den Namen undionly.kpxe (BIOS x86), ipxe.efi (UEFI x86-64), optional ipxe-arm64.efi (UEFI ARM64). Die PXE-Seite zeigt Verfügbarkeit und eine rudimentäre Formatprüfung; BIOS-Dateien werden nur auf Mindestgröße geprüft. Keine Secure-Boot-Garantie. Der Server selbst kann ARM64 oder AMD64 sein, die Bootdatei muss zur Client-Firmware passen.
+
+`sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1` erzeugt nach der Netzwerkprüfung eine reine TFTP-dnsmasq-Konfigurationsvorschau ohne DHCP/DNS. Nicht ungeprüft übernehmen: Dateirechte, Dienstbenutzer, Firewall, vorhandene Dienste und Isolation müssen separat geklärt werden. Es wird kein TFTP-Dienst installiert oder gestartet. Für einen ersten Test weiterhin manuell gestartetes iPXE mit HTTP verwenden.
