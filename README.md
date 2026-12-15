@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.1.1-dev: Dashboard, lokaler HTTP-Dienst, Systemübersicht und Installations-/Updateskript als erster ungetesteter Prototyp. Noch keine Benutzerverwaltung, keine produktive Freigabe und kein PXE-Dienst.
+0.1.2-dev: geschütztes Dashboard, SQLite-Benutzer und Sitzungen, Rollen, Netzwerkschnittstellen und Modulübersicht. Keine Produktivfreigabe.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -12,7 +12,13 @@ git clone https://github.com/Markus4771/OpenIT-ServiceBox.git
 cd OpenIT-ServiceBox
 sudo bash install.sh
 ```
-Der Dienst lauscht ausschließlich auf 127.0.0.1:8080. Auf dem Notebook per SSH-Tunnel zugreifen: `ssh -L 8080:127.0.0.1:8080 BENUTZER@SERVER-IP`. Browser: http://127.0.0.1:8080.
+Nach Erstinstallation oder Update von 0.1.1-dev einmalig Administrator und LAN-Zugriff einrichten (kein Standardpasswort):
+```bash
+sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py create-user admin --role admin
+sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py set-bind 0.0.0.0
+sudo systemctl restart openit-servicebox
+```
+Port 8080 bleibt fest für den bisherigen Healthcheck. Bind-Adresse bleibt in SQLite bei Code-Updates erhalten. Ohne Admin und explizite Freigabe nur localhost. HTTP nur im isolierten Testnetz; produktiv TLS-Reverse-Proxy mit localhost-Bindung oder SSH-Tunnel verwenden. Weitere Benutzer: create-user NAME --role technician. Keine Web-Bearbeitung oder Passwortänderung bisher.
 Update aus dem ursprünglichen Checkout: `sudo bash update.sh`. Ein vorhandenes Git-Arbeitsverzeichnis wird nicht automatisch verändert.
 Status: `systemctl status openit-servicebox`. Logs: `journalctl -u openit-servicebox`.
 

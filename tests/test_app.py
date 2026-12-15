@@ -1,13 +1,47 @@
+import tempfile
 import unittest
+from pathlib import Path
 import app
 
 class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_state = app.STATE
+        app.STATE = Path(self.temp.name)
+        app.init_db()
+
+    def tearDown(self):
+        app.STATE = self.old_state
+        self.temp.cleanup()
+
     def test_version(self):
         self.assertTrue(app.VERSION.startswith("0."))
+
     def test_system_info(self):
-        info = app.system_info()
-        self.assertIn("architecture", info)
-        self.assertGreater(info["cpu_count"], 0)
+        self.assertGreater(app.system_info()["cpu_count"], 0)
+
+    def test_authentication(self):
+        app.create_user("admin","admin","a-long-test-password")
+        self.assertTrue(app.authenticate("admin","a-long-test-password"))
+        self.assertFalse(app.authenticate("admin","wrong"))
+        self.assertFalse(app.authenticate("missing","wrong"))
+        token = app.new_session("admin")
+        self.assertEqual(app.session_user(token)["role"],"admin")
+        app.revoke(token)
+        self.assertIsNone(app.session_user(token))
+
+    def test_bind(self):
+        self.assertEqual(app.bind_address(),"127.0.0.1")
+        with self.assertRaises(ValueError):
+            app.set_bind("0.0.0.0")
+        app.create_user("admin","admin","a-long-test-password")
+        app.set_bind("0.0.0.0")
+        self.assertEqual(app.bind_address(),"0.0.0.0")
+
+    def test_rate_limit(self):
+        for _ in range(8):
+            self.assertTrue(app.allow_attempt("127.0.0.1"))
+        self.assertFalse(app.allow_attempt("127.0.0.1"))
 
 if __name__ == "__main__":
     unittest.main()

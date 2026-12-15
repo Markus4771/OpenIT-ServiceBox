@@ -7,10 +7,10 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-003 | Implementiert | Hoch | 0.1.0 | Installationsskript Prototyp |
 | OSB-004 | Implementiert | Hoch | 0.1.0 | Updateskript mit Code-Rollback Prototyp |
 | OSB-005 | Implementiert | Hoch | 0.1.0 | Lokales Dashboard |
-| OSB-006 | Offen | Hoch | 0.1.0 | Benutzerverwaltung und Authentifizierung |
+| OSB-006 | Teilweise implementiert | Hoch | 0.1.0 | Benutzerverwaltung und Authentifizierung |
 | OSB-007 | Offen | Hoch | 0.1.0 | Modulverwaltung |
 | OSB-008 | Implementiert | Hoch | 0.1.0 | CPU/RAM/Speicher Systemübersicht |
-| OSB-009 | Offen | Hoch | 0.1.0 | Netzwerkschnittstellenverwaltung |
+| OSB-009 | Teilweise implementiert | Hoch | 0.1.0 | Netzwerkschnittstellenverwaltung |
 | OSB-010 | Offen | Hoch | 0.2.0 | PXE/iPXE BIOS/UEFI |
 | OSB-011 | Offen | Hoch | 0.2.0 | ISO-Verwaltung |
 | OSB-012 | Offen | Hoch | 0.2.0 | Offline-Bootmenü |
@@ -46,3 +46,7 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-042 | Offen | Mittel | 0.3.0 | PiRogue und vorhandene Netzwerktools evaluieren |
 | OSB-043 | Offen | Hoch | 0.1.0 | Komponenten- und Lizenzinventar, Paketversionen, Integritätsprüfung |
 | OSB-044 | Offen | Hoch | 0.7.0 | Offizielle Zabbix/Netlock-Installationspakete und sichere Kundenprofile prüfen |
+| OSB-045 | Implementiert | Hoch | 0.1.2-dev | SQLite-Anmeldung, Rollen und persistente Bind-Adresse (Test offen) |
+| OSB-046 | Offen | Hoch | 0.1.0 | HTTPS, sichere Cookies, Web-Benutzerverwaltung, Passwortänderung |
+| OSB-047 | Offen | Mittel | 0.1.0 | Konfigurierbarer Port und passender Healthcheck |
+| OSB-048 | Offen | Hoch | 0.1.0 | SQLite-Backup und migrationssicherer Rollback |

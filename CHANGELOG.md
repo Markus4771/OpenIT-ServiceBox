@@ -1,4 +1,9 @@
 # Changelog
+## 0.1.2-dev
+- Deutsche Navigation, Login/Logout, SQLite, Administrator-/Technikerrolle, Benutzerübersicht, lesende Netzwerk- und Modulübersicht.
+- Persistente LAN-Freigabe nach einmaliger lokaler Admin-Einrichtung; kein Standardpasswort.
+- Debian-13-AMD64-Erstinstallation der Vorversion durch Anwender bestätigt. Neue Version und Update/Rollback nicht praktisch getestet.
+
 ## 0.1.1-dev
 - Integrationsstrategie und sieben zusätzliche Evaluierungsaufgaben dokumentiert.
 - Keine neuen ausführbaren Diagnosemodule; keine externen Pakete installiert.
