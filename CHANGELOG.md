@@ -1,4 +1,8 @@
 # Changelog
+## 0.1.4-dev
+- Netzwerkrollen, Standardrouten, DNS-Resolver, Linkgeschwindigkeit und unverbindliche PXE-Vorprüfung.
+- Dashboard und Update der Vorversion vom Anwender bestätigt. DHCP-Erkennung, benannte Profile und neue Praxistests offen.
+
 ## 0.1.3-dev
 - Seitenmenü, RAM-/Speicheranzeige, Laufzeit, IP-Adressen.
 - Persistente Modulvormerkung, lesende Paketprüfung, Admin-Web-Benutzeranlage, Aktivitätsprotokoll.

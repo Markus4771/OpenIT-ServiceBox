@@ -54,3 +54,6 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-050 | Implementiert | Mittel | 0.1.3-dev | Seitenmenü, RAM/Speicher, Laufzeit, IP-Adressen (Test offen) |
 | OSB-051 | Implementiert | Hoch | 0.1.3-dev | Web-Benutzeranlage und Aktivitätsprotokoll (Test offen) |
 | OSB-052 | Offen | Hoch | 0.1.0 | Modulinstallation, Dienststeuerung und vollständige Benutzerverwaltung |
+| OSB-053 | Implementiert | Hoch | 0.1.4-dev | Lesende Netzwerkinformationen, persistente Rollen und PXE-Vorprüfung (Test offen) |
+| OSB-054 | Offen | Hoch | 0.2.0 | DHCP-Erkennung und verifizierte Netzisolation |
+| OSB-055 | Offen | Mittel | 0.1.0 | Benannte Netzwerkprofile |

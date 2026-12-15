@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import app
 
@@ -48,6 +49,19 @@ class AppTests(unittest.TestCase):
             app.set_module("unknown",1,"admin")
         with app.db() as c:
             self.assertEqual(c.execute("SELECT count(*) FROM audit").fetchone()[0],2)
+
+    def test_network_roles(self):
+        rows = [("eth0","up","aa:bb:cc:dd:ee:01"),("eth1","up","aa:bb:cc:dd:ee:02")]
+        with patch.object(app,"interfaces",return_value=rows):
+            app.set_network_role("eth0","pxe","admin")
+            self.assertEqual(app.network_roles()["eth0"],(rows[0][2],"pxe"))
+            with self.assertRaises(ValueError):
+                app.set_network_role("eth1","pxe","admin")
+            self.assertIn("Standardroute",app.pxe_precheck(rows,app.network_roles(),[("4","10.0.0.1","eth0","")]))
+            app.set_network_role("eth0","none","admin")
+            self.assertEqual(app.network_roles(),{})
+            with self.assertRaises(ValueError):
+                app.set_network_role("lo","pxe","admin")
 
     def test_rate_limit(self):
         for _ in range(8):

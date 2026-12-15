@@ -23,6 +23,7 @@ VERSION = Path(__file__).with_name("VERSION").read_text().strip()
 STATE = Path(os.environ.get("OPENIT_STATE", "/var/lib/openit-servicebox"))
 ROLES = ("admin", "technician")
 ITERATIONS = 600000
+NETWORK_ROLES = {"none":"Nicht zugeordnet","management":"Management","customer":"Kundennetzwerk","pxe":"PXE-Service-Netzwerk","wlan":"WLAN"}
 MODULES = {
     "pxe": ("PXE-Boot", ("dnsmasq","ipxe")),
     "iso": ("ISO-Verwaltung", ()),
@@ -60,6 +61,7 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, count INTEGER, until INTEGER);
+        CREATE TABLE IF NOT EXISTS network_roles (interface TEXT PRIMARY KEY, mac TEXT NOT NULL, role TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS module_preferences (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
         CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
         """)
@@ -160,6 +162,81 @@ def ip_addresses():
         return {item["ifname"]: ", ".join(str(x["local"])+"/"+str(x["prefixlen"]) for x in item.get("addr_info",[]) if x.get("local")) for item in json.loads(result.stdout)}
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):
         return {}
+
+def route_info():
+    routes = []
+    for family in ("-4","-6"):
+        try:
+            result = subprocess.run(["/usr/sbin/ip","-j",family,"route","show","default"],capture_output=True,text=True,timeout=5,check=True)
+            routes.extend((family[1:],str(r.get("gateway","Direkt")),str(r.get("dev","")),str(r.get("metric",""))) for r in json.loads(result.stdout))
+        except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+            continue
+    return routes
+
+def dns_servers():
+    try:
+        return [line.split()[1] for line in Path("/etc/resolv.conf").read_text().splitlines() if line.split()[:1]==["nameserver"] and len(line.split())>=2]
+    except OSError:
+        return []
+
+def interface_speed(name):
+    try:
+        speed = int((Path("/sys/class/net")/name/"speed").read_text().strip())
+        return str(speed)+" Mbit/s" if speed>0 else "Unbekannt"
+    except (OSError,ValueError):
+        return "Unbekannt"
+
+def network_roles():
+    with db() as c:
+        return {r["interface"]:(r["mac"],r["role"]) for r in c.execute("SELECT * FROM network_roles")}
+
+def set_network_role(name, role, actor):
+    available = {n:mac for n,_,mac in interfaces() if n!="lo"}
+    if name not in available or role not in NETWORK_ROLES:
+        raise ValueError("Ungültige Schnittstelle oder Rolle")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if role=="pxe" and c.execute("SELECT 1 FROM network_roles WHERE role='pxe' AND interface<>?",(name,)).fetchone():
+            raise ValueError("Nur eine PXE-Schnittstelle zulässig")
+        if role=="none":
+            c.execute("DELETE FROM network_roles WHERE interface=?",(name,))
+        else:
+            c.execute("INSERT OR REPLACE INTO network_roles VALUES (?,?,?)",(name,available[name],role))
+    audit(actor,"Netzwerkrolle gespeichert",name+": "+role)
+
+def pxe_precheck(rows, roles, routes):
+    selected = [(name,status,mac) for name,status,mac in rows if roles.get(name)==(mac,"pxe")]
+    if len(selected)!=1:
+        return "Keine eindeutige PXE-Schnittstelle mit passender MAC-Adresse."
+    name,status,mac = selected[0]
+    if any(r[2]==name for r in routes):
+        return "Warnung: PXE-Schnittstelle trägt eine Standardroute. Nicht als isoliert behandeln."
+    if status!="up":
+        return "PXE-Schnittstelle ist nicht aktiv."
+    return "Rolle gespeichert. Netzisolation und vorhandene DHCP-Server sind nicht geprüft; DHCP bleibt gesperrt."
+
+def network_page(user, token):
+    rows = interfaces()
+    addresses = ip_addresses()
+    roles = network_roles()
+    routes = route_info()
+    output = []
+    for name,status,mac in rows:
+        saved = roles.get(name)
+        role = saved[1] if saved and saved[0]==mac else "none"
+        label = NETWORK_ROLES.get(role,"Nicht zugeordnet")
+        if saved and saved[0]!=mac:
+            label += " (MAC geändert)"
+        action = esc(label)
+        if user["role"]=="admin" and name!="lo":
+            options = "".join('<option value="'+key+'"'+(" selected" if key==role else "")+'>'+esc(title)+'</option>' for key,title in NETWORK_ROLES.items())
+            action += '<form method="post" action="/network">'+hidden_csrf(token)+'<input type="hidden" name="interface" value="'+esc(name)+'"><select name="role">'+options+'</select><button>Speichern</button></form>'
+        output.append("<tr>"+"".join("<td>"+esc(x)+"</td>" for x in (name,status,mac,addresses.get(name,"Nicht verfügbar"),interface_speed(name)))+"<td>"+action+"</td></tr>")
+    return ("<h1>Netzwerkverwaltung</h1><section><h2>Schnittstellen</h2><p>Rollen sind nur Vormerkungen. IP-Adressen und Dienste werden nicht geändert.</p>"
+            "<table><tr><th>Schnittstelle</th><th>Status</th><th>MAC</th><th>IPv4 / IPv6</th><th>Link</th><th>Rolle</th></tr>"+"".join(output)+"</table></section>"
+            "<section><h2>Standardrouten</h2>"+table([("IP-Version","Gateway","Schnittstelle","Metrik")]+routes)+("<p>Keine Route erkannt oder Abfrage nicht verfügbar.</p>" if not routes else "")+
+            "<h2>DNS-Resolver</h2><p>"+esc(", ".join(dns_servers()) or "Nicht verfügbar")+" (aus /etc/resolv.conf; ggf. lokaler Stub)</p></section>"
+            "<section><h2>PXE-Sicherheitsprüfung</h2><p>"+esc(pxe_precheck(rows,roles,routes))+"</p><p>DHCP-Erkennung noch nicht implementiert. Diese Prüfung ist keine Freigabe zur DHCP-Aktivierung.</p></section>")
 
 def uptime():
     seconds = int(float(Path("/proc/uptime").read_text().split()[0]))
@@ -287,8 +364,7 @@ class Handler(BaseHTTPRequestHandler):
             cards = "".join('<div class="metric">'+esc(label)+'<strong>'+esc(val)+'</strong>'+('<progress max="100" value="'+str(pct)+'"></progress>' if pct is not None else '')+'</div>' for label,val,pct in metrics)
             content = '<h1>Dashboard</h1><div class="metrics">'+cards+'</div><section><h2>Systemübersicht</h2>'+table(zip(labels,info.values()))+"</section>"
         elif path=="/network":
-            addresses = ip_addresses()
-            content = "<h1>Netzwerkschnittstellen</h1><section>"+table([("Schnittstelle","Status","MAC-Adresse","IP-Adressen")]+[(*row,addresses.get(row[0],"Nicht verfügbar")) for row in interfaces()])+"</section>"
+            content = network_page(user,token)
         elif path=="/modules":
             content = module_page(user,token)
         elif path=="/users":
@@ -335,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             token = new_session(username)
             self.redirect("/",(("Set-Cookie","osb_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800"),("Set-Cookie","osb_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")))
-        elif self.path in ("/modules","/users"):
+        elif self.path in ("/modules","/users","/network"):
             token = self.cookie("osb_session")
             user = session_user(token)
             if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),value("csrf")):
@@ -344,6 +420,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if self.path=="/modules":
                     set_module(value("module"),int(value("enabled")),user["username"])
+                elif self.path=="/network":
+                    set_network_role(value("interface"),value("role"),user["username"])
                 else:
                     create_user(value("username"),value("role"),value("password"))
                     audit(user["username"],"Benutzer angelegt",value("username"))

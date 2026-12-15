@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.1.3-dev: Seitenmenü, Dashboard-Kennzahlen, IP-Adressen, Modulvormerkung, Paketstatus, Benutzeranlage und Aktivitätsprotokoll. Keine Produktivfreigabe.
+0.1.4-dev: Netzwerkübersicht mit Standardrouten, DNS-Resolvern, Linkgeschwindigkeit und gespeicherten Schnittstellenrollen. Keine Produktivfreigabe.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -27,3 +27,6 @@ Status: `systemctl status openit-servicebox`. Logs: `journalctl -u openit-servic
 
 ## Sicherheit
 DHCP bleibt deaktiviert. Keine Kundendaten, Agenten-Tokens oder Zugangsdaten ins Repository. GLPI entfällt. Zabbix und Netlock RMM sind geplant.
+
+## Netzwerkrollen
+Unter Netzwerk kann der Administrator Rollen speichern. Keine IP-Änderung, kein DHCP-Start. Nur eine PXE-Rolle; geänderte MAC-Adressen erfordern erneute Zuordnung. DHCP-Erkennung und benannte Netzwerkprofile bleiben offen. Linkgeschwindigkeit ist bei virtuellen Interfaces eventuell unbekannt. Für die IP-/Routenanzeige wird iproute2 benötigt (auf Debian meist vorhanden).
