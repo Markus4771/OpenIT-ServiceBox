@@ -1,0 +1,41 @@
+# Backlog
+Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
+| ID | Status | Priorität | Ziel | Aufgabe |
+|---|---|---|---|---|
+| OSB-001 | Implementiert | Hoch | 0.1.0 | Projektstruktur und Dokumentation |
+| OSB-002 | Implementiert | Hoch | 0.1.0 | Architekturprüfung AMD64/ARM64 |
+| OSB-003 | Implementiert | Hoch | 0.1.0 | Installationsskript Prototyp |
+| OSB-004 | Implementiert | Hoch | 0.1.0 | Updateskript mit Code-Rollback Prototyp |
+| OSB-005 | Implementiert | Hoch | 0.1.0 | Lokales Dashboard |
+| OSB-006 | Offen | Hoch | 0.1.0 | Benutzerverwaltung und Authentifizierung |
+| OSB-007 | Offen | Hoch | 0.1.0 | Modulverwaltung |
+| OSB-008 | Implementiert | Hoch | 0.1.0 | CPU/RAM/Speicher Systemübersicht |
+| OSB-009 | Offen | Hoch | 0.1.0 | Netzwerkschnittstellenverwaltung |
+| OSB-010 | Offen | Hoch | 0.2.0 | PXE/iPXE BIOS/UEFI |
+| OSB-011 | Offen | Hoch | 0.2.0 | ISO-Verwaltung |
+| OSB-012 | Offen | Hoch | 0.2.0 | Offline-Bootmenü |
+| OSB-013 | Offen | Hoch | 0.2.0 | DHCP-Sperre und ProxyDHCP |
+| OSB-014 | Offen | Hoch | 0.3.0 | Netzwerkdiagnose |
+| OSB-015 | Offen | Hoch | 0.4.0 | USB-Virenscanner |
+| OSB-016 | Offen | Hoch | 0.4.0 | Quarantäne |
+| OSB-017 | Offen | Mittel | 0.5.0 | SMART/NVMe |
+| OSB-018 | Offen | Mittel | 0.5.0 | Datenrettung |
+| OSB-019 | Offen | Mittel | 0.5.0 | Sichere Löschung |
+| OSB-020 | Offen | Hoch | 0.6.0 | Backup/Restore |
+| OSB-021 | Offen | Mittel | 0.7.0 | Software/Treiber |
+| OSB-022 | Offen | Hoch | 0.7.0 | Zabbix-Agent |
+| OSB-023 | Offen | Hoch | 0.7.0 | Netlock-RMM-Agent |
+| OSB-024 | Offen | Mittel | 0.8.0 | Windows-Service |
+| OSB-025 | Offen | Mittel | 0.8.0 | Samba AD/Serverdiagnose |
+| OSB-026 | Offen | Mittel | 0.8.0 | Langzeitmonitoring |
+| OSB-027 | Offen | Mittel | 0.8.0 | 3CX/SIP |
+| OSB-028 | Offen | Mittel | 0.9.0 | Kundenverwaltung |
+| OSB-029 | Offen | Mittel | 0.9.0 | Serviceberichte |
+| OSB-030 | Offen | Mittel | 0.9.0 | Zammad |
+| OSB-031 | Offen | Mittel | 0.9.0 | Odoo |
+| OSB-032 | Offen | Mittel | 0.9.0 | Synchronisierung |
+| OSB-033 | Offen | Niedrig | 0.9.0 | KI-Assistent |
+| OSB-034 | Offen | Hoch | 1.0.0 | Sicherheitstests |
+| OSB-035 | Offen | Mittel | 1.0.0 | Debian-Paket |
+| OSB-036 | Offen | Hoch | 0.1.0 | Installation und Update/Rollback real auf AMD64/ARM64 testen |
+| OSB-037 | Offen | Hoch | 0.1.0 | Lizenz festlegen |

@@ -1,0 +1,11 @@
+# Roadmap
+- 0.1.0: Grundsystem, Authentifizierung, Module, Systemtests.
+- 0.2.0: PXE und ISO-Verwaltung.
+- 0.3.0: Netzwerkdiagnose.
+- 0.4.0: USB-Sicherheitscenter.
+- 0.5.0: Datenträger und Datenrettung.
+- 0.6.0: Backup/Restore.
+- 0.7.0: Software/Treiber/Zabbix/Netlock.
+- 0.8.0: Windows/Server/Monitoring/Telefonie.
+- 0.9.0: Kunden, Berichte, Integrationen, zentrale Verwaltung.
+- 1.0.0: Produktivfreigabe nach Sicherheits- und Plattformtests.
