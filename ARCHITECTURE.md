@@ -23,3 +23,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.2.2-dev: separater unprivilegierter HTTP-Prozess auf expliziter privater IPv4-Adresse Port 8081, aktive MAC-gebundene PXE-Rolle, keine Standardroute, keine überlappenden IPv4-Netze, Prüfung auch bei Requests. Nur lokale Bootdateien und dynamisches Menü, keine Verzeichnisauflistung. Manuelle Isolationsbestätigung erforderlich, keine Garantie der physischen Isolation. Kein automatischer Dienststart.
 
 0.2.3-dev: Bootloaderinventar für BIOS x86, UEFI x86-64 und ARM64; PE-Header-Vorprüfung bei EFI, BIOS nur Mindestgröße. boot-plan erzeugt nach Netzprüfung eine TFTP-only-Konfigurationsvorschau auf stdout, keine privilegierte Aktion. Keine Bootloader gebündelt, keine Dienste aktiviert.
+
+0.2.4-dev: dhcp-plan generiert ausschließlich Text nach PXE-Netzprüfung; DHCP-Pool innerhalb nutzbarer Adressen, Serveradresse ausgeschlossen, maximal 1024 Adressen. ProxyDHCP ohne Adressvergabe. Architektur-Tags und iPXE-Erkennung; Proxy-Chainloading noch praktisch zu prüfen. Lokale UDP-Listener-Abfrage, keine externe DHCP-Erkennung. Keine Aktivierung.

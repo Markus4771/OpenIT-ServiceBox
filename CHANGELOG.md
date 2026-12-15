@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.4-dev
+- DHCP-/ProxyDHCP-Konfigurationsvorschau, Poolvalidierung, Architekturzuordnung, iPXE-Erkennung und lokale UDP-Portprüfung.
+- Keine Dienstaktivierung, keine externe DHCP-Erkennung, dnsmasq-Syntax und Boot-Praxistest offen. CI 0.2.3-dev erfolgreich.
+
 ## 0.2.3-dev
 - BIOS/UEFI-Bootloaderinventar, einfache Formatprüfung, TFTP-only-Konfigurationsvorschau.
 - Keine TFTP/DHCP-Aktivierung oder bestätigte Bootfähigkeit. CI 0.2.2-dev erfolgreich.

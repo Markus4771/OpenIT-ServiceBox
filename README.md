@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.3-dev: BIOS-/UEFI-Bootdateiinventar, TFTP-Konfigurationsvorschau, HTTP-Bootdienst und ISO-Verwaltung.
+0.2.4-dev: DHCP-/ProxyDHCP-Konfigurationsvorschau und lokale UDP-Portprüfung. Keine automatische Dienstaktivierung.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -75,3 +75,11 @@ Client mit statischer IP aus demselben Netz und bereits gestarteter iPXE-Shell: 
 Importiere geprüfte iPXE-Binaries unter den Namen undionly.kpxe (BIOS x86), ipxe.efi (UEFI x86-64), optional ipxe-arm64.efi (UEFI ARM64). Die PXE-Seite zeigt Verfügbarkeit und eine rudimentäre Formatprüfung; BIOS-Dateien werden nur auf Mindestgröße geprüft. Keine Secure-Boot-Garantie. Der Server selbst kann ARM64 oder AMD64 sein, die Bootdatei muss zur Client-Firmware passen.
 
 `sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1` erzeugt nach der Netzwerkprüfung eine reine TFTP-dnsmasq-Konfigurationsvorschau ohne DHCP/DNS. Nicht ungeprüft übernehmen: Dateirechte, Dienstbenutzer, Firewall, vorhandene Dienste und Isolation müssen separat geklärt werden. Es wird kein TFTP-Dienst installiert oder gestartet. Für einen ersten Test weiterhin manuell gestartetes iPXE mit HTTP verwenden.
+
+## DHCP-/ProxyDHCP-Vorschau
+Nur auf dem isolierten Testnetz mit zugewiesener PXE-Rolle:
+```bash
+sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py dhcp-plan 192.168.77.1 dhcp --start 192.168.77.100 --end 192.168.77.150
+sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py dhcp-plan 192.168.77.1 proxy
+```
+Die Ausgabe ist eine nicht validierte dnsmasq-Konfigurationsvorlage; vor Verwendung dnsmasq-Syntax, TFTP-Dateirechte und tatsächliche Netzisolation prüfen. DHCP-Modus vergibt IPs ohne Router/DNS-Optionen. ProxyDHCP setzt vorhandenen DHCP voraus, iPXE benötigt dort ein eingebettetes Skript oder manuellen chain-Befehl. Lokale Portprüfung erkennt keine entfernten DHCP-Server. Keine Dienste werden installiert oder gestartet.

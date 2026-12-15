@@ -73,3 +73,4 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-069 | Implementiert | Hoch | 0.2.1-dev | Streaming-Browserupload, SHA256, Speicherreserve, geschütztes Löschen (Praxistest offen) |
 | OSB-070 | Implementiert | Hoch | 0.2.2-dev | Separater manueller HTTP-Bootdienst, dynamisches Menü, Netzprüfung (Praxistest offen) |
 | OSB-071 | Teilweise implementiert | Hoch | 0.2.3-dev | BIOS/UEFI-Bootloaderinventar, rudimentäre Formatprüfung, TFTP-Konfigurationsvorschau; echter Boot offen |
+| OSB-072 | Teilweise implementiert | Hoch | 0.2.4-dev | DHCP-/ProxyDHCP-Vorschau, Adressbereichsprüfung, Architektur-Tags, lokale UDP-Listener-Prüfung; dnsmasq- und Praxistest offen |

@@ -137,6 +137,17 @@ class AppTests(unittest.TestCase):
             self.assertIn("enable-tftp=eth1",plan)
             self.assertNotIn("dhcp-range=",plan)
 
+    def test_dhcp_plan(self):
+        import ipaddress
+        with patch.object(app,"validate_boot_network",return_value=ipaddress.IPv4Network("192.168.77.0/24")), patch.object(app,"boot_plan",return_value="# Preview\nport=0\n"):
+            plan = app.dhcp_plan("192.168.77.1","dhcp","192.168.77.100","192.168.77.150")
+            self.assertIn("dhcp-range=192.168.77.100,192.168.77.150",plan)
+            self.assertIn("dhcp-boot=tag:ipxe,http://192.168.77.1:8081/menu.ipxe",plan)
+            self.assertIn("dhcp-range=192.168.77.0,proxy",app.dhcp_plan("192.168.77.1","proxy"))
+            for first,last in [("192.168.77.1","192.168.77.20"),("192.168.78.1","192.168.78.20"),("192.168.77.200","192.168.77.100")]:
+                with self.assertRaises(ValueError):
+                    app.dhcp_plan("192.168.77.1","dhcp",first,last)
+
     def test_rate_limit(self):
         for _ in range(8):
             self.assertTrue(app.allow_attempt("127.0.0.1"))

@@ -549,6 +549,56 @@ def boot_plan(address):
         "# Already running iPXE: http://"+address+":8081/menu.ipxe",
         "# Test subnet: "+str(network),""])
 
+def dhcp_plan(address,mode,start="",end=""):
+    network = validate_boot_network(address)
+    ip = ipaddress.IPv4Address(address)
+    if mode not in ("dhcp","proxy"):
+        raise ValueError("Unbekannter DHCP-Modus")
+    lines = boot_plan(address).splitlines()
+    lines[0] = "# Vorschau: nur isoliertes Testnetz; NICHT automatisch aktivieren"
+    if mode=="dhcp":
+        first,last = ipaddress.IPv4Address(start),ipaddress.IPv4Address(end)
+        if not (network.network_address < first <= last < network.broadcast_address):
+            raise ValueError("DHCP-Bereich ausserhalb nutzbarer Adressen")
+        if first<=ip<=last or int(last)-int(first)>1023:
+            raise ValueError("DHCP-Bereich enthaelt Serveradresse oder ist zu gross")
+        lines.extend(["dhcp-range="+str(first)+","+str(last)+","+str(network.netmask)+",1h",
+                      "dhcp-option=3","dhcp-option=6"])
+    else:
+        if start or end:
+            raise ValueError("ProxyDHCP vergibt keine IP-Adressen")
+        lines.append("dhcp-range="+str(network.network_address)+",proxy")
+    lines.extend(["dhcp-match=set:ipxe,175",
+                  "dhcp-match=set:bios,option:client-arch,0",
+                  "dhcp-match=set:efi64,option:client-arch,7",
+                  "dhcp-match=set:efi64,option:client-arch,9",
+                  "dhcp-match=set:efiarm,option:client-arch,11"])
+    url = "http://"+str(ip)+":8081/menu.ipxe"
+    if mode=="dhcp":
+        lines.extend(["dhcp-boot=tag:ipxe,"+url,
+                      "dhcp-boot=tag:!ipxe,tag:bios,undionly.kpxe",
+                      "dhcp-boot=tag:!ipxe,tag:efi64,ipxe.efi",
+                      "dhcp-boot=tag:!ipxe,tag:efiarm,ipxe-arm64.efi"])
+    else:
+        lines.extend(["pxe-service=tag:!ipxe,X86PC,OpenIT-BIOS,undionly.kpxe",
+                      "pxe-service=tag:!ipxe,BC_EFI,OpenIT-UEFI,ipxe.efi",
+                      "pxe-service=tag:!ipxe,X86-64_EFI,OpenIT-UEFI,ipxe.efi",
+                      "pxe-service=tag:!ipxe,ARM64_EFI,OpenIT-ARM64,ipxe-arm64.efi",
+                      "# ProxyDHCP: iPXE-Menue per eingebettetem Skript oder manuellem chain: "+url])
+    lines.extend(["log-dhcp","# Vor Einsatz: dnsmasq --test, Dateirechte und Netzisolation pruefen.",""])
+    return "\n".join(lines)
+
+def dhcp_local_status():
+    result = read_command(["/usr/bin/ss","-H","-lun"])
+    if result is None or result.returncode:
+        return "Lokale UDP-Portprüfung nicht verfügbar."
+    ports = []
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields)>=5 and fields[3].rsplit(":",1)[-1] in ("67","69","4011"):
+            ports.append(fields[3])
+    return "Lokale Listener: "+(", ".join(ports) if ports else "keine auf UDP 67/69/4011 erkannt")+". Externe DHCP-Server werden damit nicht erkannt."
+
 def serve_boot(address):
     network = validate_boot_network(address)
     with ThreadingHTTPServer((address,8081),BootHTTPHandler) as server:
@@ -667,6 +717,7 @@ def pxe_page(user,token):
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
     content += "<section><h2>BIOS- und UEFI-Bootdateien</h2><p>iPXE-Binaries aus vertrauenswürdiger Quelle importieren. Formatprüfung ersetzt keine Herstellerprüfsumme. ARM64-Server kann auch x86-Clients bedienen.</p>"+table([("Datei","Status","Bytes")]+loader_inventory())+"<p>TFTP-Konfigurationsvorschau (keine Aktivierung):</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1</pre></section>"
+    content += "<section><h2>DHCP und ProxyDHCP</h2><p>"+esc(dhcp_local_status())+"</p><p>Nur Konfigurationsvorschau. DHCP niemals im ungesicherten Kundennetz starten. Beispiel:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py dhcp-plan 192.168.77.1 dhcp --start 192.168.77.100 --end 192.168.77.150\nsudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py dhcp-plan 192.168.77.1 proxy</pre><p>ProxyDHCP benötigt einen vorhandenen DHCP-Server. Kein automatischer Dienststart.</p></section>"
     usage = shutil.disk_usage(boot_root())
     content += "<section><h2>Dateiverwaltung</h2><p>Freier Speicher: "+str(round(usage.free/1024**3,1))+" GiB. Uploadlimit 16 GiB, Mindestreserve 2 GiB.</p>"
     if user["role"]=="admin":
@@ -954,12 +1005,23 @@ def main():
     sub.add_parser("export-boot-menu")
     plan = sub.add_parser("boot-plan")
     plan.add_argument("address")
+    dhcp = sub.add_parser("dhcp-plan")
+    dhcp.add_argument("address")
+    dhcp.add_argument("mode",choices=["dhcp","proxy"])
+    dhcp.add_argument("--start",default="")
+    dhcp.add_argument("--end",default="")
     boot = sub.add_parser("serve-boot")
     boot.add_argument("address")
     boot.add_argument("--isolated-test-network",action="store_true",required=True)
     args = parser.parse_args()
     init_db()
     boot_root().mkdir(mode=0o700,exist_ok=True)
+    if args.command=="dhcp-plan":
+        try:
+            print(dhcp_plan(args.address,args.mode,args.start,args.end),end="")
+        except (ValueError,OSError,subprocess.SubprocessError,KeyError,StopIteration) as exc:
+            parser.error(str(exc))
+        return
     if args.command=="boot-plan":
         try:
             print(boot_plan(args.address),end="")
