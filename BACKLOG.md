@@ -39,3 +39,10 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-035 | Offen | Mittel | 1.0.0 | Debian-Paket |
 | OSB-036 | Offen | Hoch | 0.1.0 | Installation und Update/Rollback real auf AMD64/ARM64 testen |
 | OSB-037 | Offen | Hoch | 0.1.0 | Lizenz festlegen |
+| OSB-038 | Offen | Hoch | 0.2.0 | iPXE/netboot.xyz lokal testen, BIOS/UEFI und Offline-Images |
+| OSB-039 | Offen | Mittel | 0.2.0 | FOG, KwickBoot und BootForge evaluieren; Lizenz und ARM64 prüfen |
+| OSB-040 | Offen | Hoch | 0.2.0 | ISO-Kompatibilitätsmatrix und sichere Bootprofile |
+| OSB-041 | Offen | Hoch | 0.4.0 | ClamAV/YARA und PandoraBox evaluieren; USB-Isolation |
+| OSB-042 | Offen | Mittel | 0.3.0 | PiRogue und vorhandene Netzwerktools evaluieren |
+| OSB-043 | Offen | Hoch | 0.1.0 | Komponenten- und Lizenzinventar, Paketversionen, Integritätsprüfung |
+| OSB-044 | Offen | Hoch | 0.7.0 | Offizielle Zabbix/Netlock-Installationspakete und sichere Kundenprofile prüfen |
