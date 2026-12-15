@@ -54,6 +54,12 @@ def db():
     finally:
         conn.close()
 
+def clonezilla_network_args(args):
+    """Use only the fixed, internally generated iPXE expressions."""
+    params = [p for p in args.split() if not p.startswith(("ip=", "live-netdev="))]
+    params.extend(("live-netdev=eth0", "ip=eth0:${net0/ip}:${net0/netmask}::"))
+    return " ".join(params)
+
 def init_db():
     with db() as c:
         c.executescript("""
@@ -71,6 +77,11 @@ def init_db():
         CREATE TABLE IF NOT EXISTS module_preferences (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
         CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
         """)
+        for row in c.execute("SELECT id,kernel,initrd,args FROM boot_entries WHERE title LIKE 'Clonezilla Live %'").fetchall():
+            if re.fullmatch(r"clonezilla-[0-9a-f]{16}-vmlinuz",row["kernel"]) and row["initrd"] == row["kernel"].replace("-vmlinuz","-initrd.img"):
+                args = clonezilla_network_args(row["args"])
+                if args != row["args"]:
+                    c.execute("UPDATE boot_entries SET args=? WHERE id=?",(args,row["id"]))
 
 def password_digest(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), ITERATIONS).hex()
@@ -686,7 +697,8 @@ def clonezilla_import(iso,expected,address,actor):
             for name in names:
                 os.link(Path(tmp)/name,boot_root()/name)
                 published.append(boot_root()/name)
-            args = "boot=live username=user union=overlay config components noswap edd=on nomodeset ocs_live_run=ocs-live-general ocs_live_batch=no net.ifnames=0 nosplash noprompt ip=dhcp fetch=http://"+address+":8081/"+names[2]
+            args = "boot=live username=user union=overlay config components noswap edd=on nomodeset ocs_live_run=ocs-live-general ocs_live_batch=no net.ifnames=0 nosplash noprompt fetch=http://"+address+":8081/"+names[2]
+            args = clonezilla_network_args(args)
             with db() as c:
                 c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,0)",("Clonezilla Live "+digest[:8],names[0],names[1],args))
     except Exception:
@@ -716,9 +728,9 @@ def boot_menu():
         lines.append("item entry"+str(row["id"])+" "+row["title"])
     lines += ["choose --default exit --timeout 15000 selected || exit","goto ${selected}",":exit","exit"]
     for row in entries:
-        lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+(" initrd="+row["initrd"] if row["initrd"] else "")+" "+row["args"]+" || exit"]
+        lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" || exit"]
         if row["initrd"]:
-            lines.append("initrd "+row["initrd"]+" "+row["initrd"]+" || exit")
+            lines.append("initrd "+row["initrd"]+" || exit")
         lines += ["boot || exit","exit"]
     return "\n".join(lines)+"\n"
 

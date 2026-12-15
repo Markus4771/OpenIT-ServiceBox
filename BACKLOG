@@ -1,0 +1,5 @@
+undefined
+## 0.2.9.1-dev
+- [x] Clonezilla BIOS-Netzwerkstart mit dynamischer iPXE-IP im Proxmox-Test (manueller Fix bestätigt).
+- [x] Automatische Profilmigration und Regressionstest implementiert.
+- [ ] Release-Update, UEFI, mehrere Netzwerkkarten, Raspberry Pi als Bootserver und GParted/SystemRescue testen.

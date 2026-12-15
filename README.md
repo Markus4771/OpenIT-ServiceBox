@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.6-dev: PXE-Dienststatus, Journal, Vorschau und lokal freigegebene Dienstaktionen.
+0.2.9.1-dev: Clonezilla-ISO-Import und dynamische IPv4-Übergabe aus iPXE. BIOS-Praxistest mit manuellem Profilfix erfolgreich; Release- und UEFI-Test offen. Nach dem Update bei ausgeschalteten PXE-Clients den HTTP-Bootdienst lokal neu starten und PXE-Dienststatus prüfen.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:

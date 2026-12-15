@@ -91,6 +91,27 @@ class AppTests(unittest.TestCase):
         (app.boot_root()/"vmlinuz").unlink()
         self.assertNotIn("kernel vmlinuz",app.boot_menu())
 
+    def test_clonezilla_network_migration(self):
+        prefix = "clonezilla-0123456789abcdef"
+        app.boot_root().mkdir()
+        for suffix in ("-vmlinuz","-initrd.img","-filesystem.squashfs"):
+            (app.boot_root()/(prefix+suffix)).write_bytes(b"test")
+        original = "boot=live net.ifnames=0 ip=:::::eth0:dhcp fetch=http://192.168.77.1:8081/"+prefix+"-filesystem.squashfs live-netdev=eth0"
+        with app.db() as c:
+            c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,1)",("Clonezilla Live 01234567",prefix+"-vmlinuz",prefix+"-initrd.img",original))
+        app.init_db()
+        args = app.boot_entries()[0]["args"]
+        self.assertIn("ip=eth0:${net0/ip}:${net0/netmask}::",args)
+        self.assertNotIn("ip=:::::",args)
+        self.assertEqual(args.count("live-netdev=eth0"),1)
+        self.assertIn("fetch=http://192.168.77.1:8081/"+prefix+"-filesystem.squashfs",args)
+        app.init_db()
+        self.assertEqual(app.boot_entries()[0]["args"],args)
+        self.assertIn(args,app.boot_menu())
+        self.assertIn("initrd "+prefix+"-initrd.img || exit",app.boot_menu())
+        with self.assertRaises(ValueError):
+            app.add_boot_entry("Test",prefix+"-vmlinuz","","ip=${net0/ip}","admin")
+
     def test_upload_and_checksum(self):
         import io
         import hashlib
