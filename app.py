@@ -431,7 +431,7 @@ def delete_boot_file(name,actor):
     with UPLOAD_LOCK:
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
-            if c.execute("SELECT 1 FROM boot_entries WHERE kernel=? OR initrd=?",(name,name)).fetchone():
+            if c.execute("SELECT 1 FROM boot_entries WHERE kernel=? OR initrd=? OR instr(args,?)>0",(name,name,name)).fetchone():
                 raise ValueError("Datei wird von einem Bootprofil verwendet")
             boot_file(name).unlink()
     audit(actor,"Bootdatei geloescht",name)
@@ -650,6 +650,53 @@ def toggle_boot_entry(entry,enabled,actor):
         c.execute("UPDATE boot_entries SET enabled=? WHERE id=?",(enabled,entry))
     audit(actor,"Bootprofil geändert",str(entry))
 
+def clonezilla_import(iso,expected,address,actor):
+    if not valid_boot_name(iso) or not iso.lower().endswith(".iso"):
+        raise ValueError("Clonezilla-ISO auswählen")
+    if not re.fullmatch(r"[a-fA-F0-9]{64}",expected):
+        raise ValueError("Offizielle SHA256-Prüfsumme erforderlich")
+    validate_boot_network(address)
+    address = str(ipaddress.IPv4Address(address))
+    digest = expected.lower()
+    prefix = "clonezilla-"+digest[:16]
+    names = [prefix+"-vmlinuz",prefix+"-initrd.img",prefix+"-filesystem.squashfs"]
+    paths = ("/live/vmlinuz","/live/initrd.img","/live/filesystem.squashfs")
+    if not UPLOAD_LOCK.acquire(blocking=False):
+        raise ValueError("Dateiverarbeitung läuft bereits")
+    published = []
+    try:
+        source = boot_file(iso)
+        with source.open("rb") as stream:
+            actual = hashlib.file_digest(stream,"sha256").hexdigest()
+        if not hmac.compare_digest(actual,digest):
+            raise ValueError("SHA256 der ISO stimmt nicht überein")
+        if any((boot_root()/n).exists() or (boot_root()/n).is_symlink() for n in names):
+            raise ValueError("Bootdateien bereits vorhanden")
+        if shutil.disk_usage(boot_root()).free < source.stat().st_size*2+MIN_FREE:
+            raise ValueError("Zu wenig Speicherplatz für Extraktion")
+        with tempfile.TemporaryDirectory(prefix=".clonezilla-",dir=boot_root()) as tmp:
+            for path,name in zip(paths,names):
+                target = Path(tmp)/name
+                result = subprocess.run(["/usr/bin/xorriso","-osirrox","on","-indev",str(source),"-extract",path,str(target)],capture_output=True,text=True,timeout=600)
+                if result.returncode or target.is_symlink() or not target.is_file() or not target.stat().st_size:
+                    raise ValueError("ISO-Extraktion fehlgeschlagen: "+path+" "+result.stderr[-1000:])
+            with (Path(tmp)/names[2]).open("rb") as stream:
+                if stream.read(4)!=b"hsqs":
+                    raise ValueError("Kein SquashFS-Dateisystem erkannt")
+            for name in names:
+                os.link(Path(tmp)/name,boot_root()/name)
+                published.append(boot_root()/name)
+            args = "boot=live username=user union=overlay config components noswap edd=on nomodeset ocs_live_run=ocs-live-general ocs_live_batch=no net.ifnames=0 nosplash noprompt ip=dhcp fetch=http://"+address+":8081/"+names[2]
+            with db() as c:
+                c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,0)",("Clonezilla Live "+digest[:8],names[0],names[1],args))
+    except Exception:
+        for path in published:
+            path.unlink(missing_ok=True)
+        raise
+    finally:
+        UPLOAD_LOCK.release()
+    audit(actor,"Clonezilla importiert",iso)
+
 def boot_menu():
     entries = []
     for row in boot_entries():
@@ -659,6 +706,8 @@ def boot_menu():
             boot_file(row["kernel"])
             if row["initrd"]:
                 boot_file(row["initrd"])
+            if row["kernel"].startswith("clonezilla-"):
+                boot_file(row["kernel"].removesuffix("-vmlinuz")+"-filesystem.squashfs")
         except ValueError:
             continue
         entries.append(row)
@@ -667,9 +716,9 @@ def boot_menu():
         lines.append("item entry"+str(row["id"])+" "+row["title"])
     lines += ["choose --default exit --timeout 15000 selected || exit","goto ${selected}",":exit","exit"]
     for row in entries:
-        lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" || exit"]
+        lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+(" initrd="+row["initrd"] if row["initrd"] else "")+" "+row["args"]+" || exit"]
         if row["initrd"]:
-            lines.append("initrd "+row["initrd"]+" || exit")
+            lines.append("initrd "+row["initrd"]+" "+row["initrd"]+" || exit")
         lines += ["boot || exit","exit"]
     return "\n".join(lines)+"\n"
 
@@ -734,10 +783,13 @@ RESCUE_CATALOG = (
     ("GParted Live","https://gparted.org/livecd.php","Partitionierung","Kernel, Initrd und Live-Dateisystem"),
 )
 
-def rescue_catalog():
-    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Noch keine automatischen Downloads oder getesteten Profile.</p>"
+def rescue_catalog(user=None,token=''):
+    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla: geprüfter lokaler ISO-Import. Andere Systeme und automatische Downloads noch offen.</p>"
     for name,url,task,files in RESCUE_CATALOG:
         content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: Integration offen</p>'
+    if user and user["role"]=="admin":
+        options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in boot_library() if typ=="ISO-Archiv")
+        content += '<h3>Clonezilla Live importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="clonezilla-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>Clonezilla importieren</button></form>'
     return content+"</section>"
 
 def config_result(result):
@@ -780,7 +832,7 @@ def pxe_page(user,token):
     files = boot_library()
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP nur nach lokaler Freigabe starten. Separater HTTP-Bootdienst auf Port 8081. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
     content += pxe_controls(user,token)
-    content += rescue_catalog()
+    content += rescue_catalog(user,token)
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
     content += "<section><h2>BIOS- und UEFI-Bootdateien</h2><p>iPXE-Binaries aus vertrauenswürdiger Quelle importieren. Formatprüfung ersetzt keine Herstellerprüfsumme. ARM64-Server kann auch x86-Clients bedienen.</p>"+table([("Datei","Status","Bytes")]+loader_inventory())+"<p>TFTP-Konfigurationsvorschau (keine Aktivierung):</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1</pre></section>"
@@ -1053,6 +1105,14 @@ class Handler(BaseHTTPRequestHandler):
                         else:
                             plan = dhcp_plan(value("address"),mode,value("start"),value("end"))
                         self.respond(200,page("PXE-Vorschau","<section><h1>Konfigurationsvorschau</h1><pre>"+esc(plan)+"</pre><a href=\"/pxe\">Zurück</a></section>",user,token_hash(token)))
+                        return
+                    elif value("operation")=="clonezilla-import":
+                        try:
+                            clonezilla_import(value("iso"),value("expected"),value("address"),user["username"])
+                            result = {"ok":True,"message":"Clonezilla importiert; Bootprofil zunächst inaktiv. Unter Bootprofile aktivieren."}
+                        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                            result = {"ok":False,"message":str(exc)}
+                        self.respond(200 if result["ok"] else 400,page("Clonezilla",pxe_result("Clonezilla Live","import",result)+pxe_page(user,token),user,token_hash(token)))
                         return
                     elif value("operation")=="add":
                         add_boot_entry(value("title"),value("kernel"),value("initrd"),value("args"),user["username"])

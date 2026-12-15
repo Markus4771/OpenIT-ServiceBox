@@ -33,3 +33,5 @@ Integrationsmodule kapseln externe Programme hinter festen Argumentlisten, Zeitl
 0.2.7-dev: privilegierter read-only Lease-Zugriff über festen Helper-Endpunkt, lokale Freigabe und Netzprüfung, festes Lease-Dateiziel ohne Symlink, begrenzte Dateigröße und Ergebniszahl. Keine beliebigen Dateipfade aus dem Web.
 
 0.2.8-dev: strukturierte Web-Entwürfe über den Helper, Generierung als unprivilegierter Benutzer, dnsmasq-Syntaxprüfung, root-eigene atomare Entwurfsdatei. Live-Konfigurationsübernahme und Wiederherstellung nur lokal bei gestoppten PXE/TFTP-Diensten, eine Sicherungsgeneration, Freigabe wird widerrufen.
+
+0.2.9-dev: Clonezilla-Import läuft unprivilegiert, prüft erwartete SHA256, extrahiert feste ISO-Pfade mit xorriso, veröffentlicht ohne Überschreibung, legt inaktives Profil an. Keine Root-Mounts oder Download-URLs aus Webeingaben.

@@ -88,3 +88,5 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 
 | OSB-080 | Teilweise implementiert | Hoch | 0.2.8-dev | Web-Entwürfe, dnsmasq-Syntaxprüfung, lokale Übernahme und Ein-Generationen-Sicherung; Praxistest offen |
 | OSB-081 | Teilweise implementiert | Hoch | 0.2.8-dev | Rettungskatalog mit Herstellerlinks; Download, Prüfsummen und Bootprofile offen |
+
+| OSB-082 | Teilweise implementiert | Hoch | 0.2.9-dev | Clonezilla ISO-Import, SHA256, feste Extraktionspfade, inaktives Bootprofil; echter Boot offen |

@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.9-dev
+- Clonezilla-ISO-Import mit verpflichtender SHA256, xorriso-Extraktion und inaktivem Bootprofil. xorriso wird über Install/Update bereitgestellt.
+- Kein automatischer Download, keine automatische Datenträgeraktion. Praxistest offen.
+
 ## 0.2.8-dev
 - Web-Konfigurationsentwürfe mit dnsmasq-Syntaxprüfung; lokale Übernahme mit Sicherung und erneuter Freigabe; keine automatische Dienstaktivierung.
 - Rettungskatalog mit Herstellerlinks (keine Downloadautomatisierung).

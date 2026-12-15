@@ -20,3 +20,5 @@
 
 - 0.2.8-dev: Konfigurationsentwürfe, lokale Übernahme und Sicherung, Rettungskatalog.
 - Nächster Meilenstein: geprüfter Clonezilla-Import und echter Rettungsboot.
+
+- 0.2.9-dev: geprüfter lokaler Clonezilla-ISO-Import; echter Rettungsboot folgt.

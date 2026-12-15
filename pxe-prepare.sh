@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || exit 1
 src="$(cd "$(dirname "$0")" && pwd)"
-apt-get install -y --no-install-recommends --no-remove dnsmasq-base ipxe tftp-hpa iproute2
+apt-get install -y --no-install-recommends --no-remove dnsmasq-base ipxe tftp-hpa iproute2 xorriso
 install -d -m 0755 /srv/openit-servicebox/tftp /etc/openit-servicebox
 install -d -m 0700 -o openit-servicebox -g openit-servicebox /var/lib/openit-servicebox/boot-library
 for pair in undionly.kpxe:undionly.kpxe ipxe-amd64.efi:ipxe.efi ipxe-arm64.efi:ipxe-arm64.efi ipxe.pxe:ipxe.pxe snponly.efi:snponly.efi; do

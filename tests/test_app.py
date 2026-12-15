@@ -236,3 +236,9 @@ class HelperTests(unittest.TestCase):
     def test_rescue_catalog(self):
         self.assertIn("Clonezilla Live",app.rescue_catalog())
         self.assertIn("Integration offen",app.rescue_catalog())
+
+    def test_clonezilla_requires_hash(self):
+        with patch.object(app,"validate_boot_network") as validate:
+            with self.assertRaises(ValueError):
+                app.clonezilla_import("clonezilla.iso","","192.168.77.1","admin")
+            validate.assert_not_called()
