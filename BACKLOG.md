@@ -60,3 +60,8 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 | OSB-056 | Implementiert | Hoch | 0.1.5-dev | Systemübersicht, CPU, Hardware, Datenträger und lesender Dienststatus (Test offen) |
 | OSB-057 | Implementiert | Mittel | 0.1.5-dev | Lokaler APT-Updateindex, Selbsttest und begrenztes eigenes Journal (Test offen) |
 | OSB-058 | Offen | Hoch | 0.1.5-dev | Separater privilegierter Helper mit expliziter Dienst-/Aktionsfreigabe und Audit |
+| OSB-059 | Teilweise implementiert | Hoch | 0.1.7-dev | Softwarecenter mit eng begrenztem APT-Helper; Abhängigkeiten manuell prüfen |
+| OSB-060 | Teilweise implementiert | Hoch | 0.1.7-dev | Dienstaktionen FreshClam, weitere Dienste gesperrt |
+| OSB-061 | Implementiert | Hoch | 0.1.7-dev | SQLite-Onlinebackup vor Update; Wiederherstellung manuell |
+| OSB-062 | Teilweise implementiert | Hoch | 0.2.0 | PXE-Vorbereitungsseite und Beispiel-iPXE-Menü; kein Bootdienst |
+| OSB-063 | Offen | Hoch | 0.1.7-dev | Helper-Sicherheitsprüfung, APT-Abhängigkeiten und Integrations-/Rollbacktest |

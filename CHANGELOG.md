@@ -1,4 +1,8 @@
 # Changelog
+## 0.1.7-dev
+- Softwarecenter, restriktiver Unix-Socket-Helper, FreshClam-Dienstaktionen, SQLite-Backup vor Update, PXE-Vorbereitungsseite.
+- Keine automatische DHCP/TFTP-Installation oder Aktivierung; keine funktionale ISO-Bootkette. Praxis- und Sicherheitstests offen.
+
 ## 0.1.5-dev
 - Systemmenü mit CPU-Kurzzeitmessung, OS/Kernel, Hardware/Virtualisierung, Dienststatus, Datenträgern, lokalem APT-Updateindex, Selbsttest und begrenztem Journal.
 - Netzwerkübersicht der Vorversion vom Anwender bestätigt. Dienststeuerung und Paketinstallation weiterhin offen. Neue Version noch nicht praktisch getestet.

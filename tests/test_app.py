@@ -81,3 +81,11 @@ class AppTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HelperTests(unittest.TestCase):
+    def test_allowlist(self):
+        import helper
+        self.assertIn('nmap',helper.command('install','nmap'))
+        for action,target in [('install','dnsmasq'),('restart','ssh.service'),('install','--help')]:
+            with self.assertRaises(ValueError):
+                helper.command(action,target)

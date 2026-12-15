@@ -17,6 +17,8 @@ import sqlite3
 import time
 import subprocess
 import logging
+import socket
+import ipaddress
 from contextlib import contextmanager
 
 VERSION = Path(__file__).with_name("VERSION").read_text().strip()
@@ -147,7 +149,7 @@ def set_module(key, enabled, actor):
     audit(actor,"Modul vorgemerkt" if enabled else "Modul deaktiviert",key)
 
 def installed_packages():
-    names = sorted({p for _, packages in MODULES.values() for p in packages})
+    names = sorted({p for _, packages in MODULES.values() for p in packages} | set(SAFE_PACKAGES))
     try:
         result = subprocess.run(["/usr/bin/dpkg-query","-W","-f=${Package}\t${Status}\t${Version}\n",*names],
                                 capture_output=True,text=True,timeout=5,check=False)
@@ -327,7 +329,7 @@ def system_checks():
         checks.append((path,"Vorhanden" if os.access(path,os.X_OK) else "Fehlt"))
     return checks
 
-def system_page(user):
+def system_page(user, token=""):
     cpu = cpu_usage()
     disks = block_devices()
     updates = pending_updates()
@@ -337,8 +339,46 @@ def system_page(user):
     content += "<section><h2>Verfügbare Paketupdates</h2><p>Aus dem lokalen APT-Paketindex; keine automatische Aktualisierung.</p>"+("<p>Abfrage nicht verfügbar.</p>" if updates is None else "<p>"+str(len(updates))+" Paket(e)</p><pre>"+esc("\n".join(updates[:100]))+"</pre>")+"</section>"
     content += "<section><h2>Selbsttest</h2>"+table(system_checks())+"</section>"
     if user["role"]=="admin":
+        content += '<section><h2>Freigegebene Dienstaktionen</h2><p>Nur FreshClam, sofern bereits installiert. Kein DHCP, TFTP oder SSH.</p>'
+        for action,label in (("start","Starten"),("stop","Stoppen"),("restart","Neu starten")):
+            content += '<form method="post" action="/service-action">'+hidden_csrf(token)+'<input type="hidden" name="unit" value="clamav-freshclam.service"><input type="hidden" name="action" value="'+action+'"><button>FreshClam '+label+'</button></form>'
+        content += "</section>"
         content += "<section><h2>ServiceBox-Journal</h2><pre>"+esc(service_log())+"</pre><p>Nur lesbare Einträge des eigenen Dienstes. Vollständiges Journal bleibt der Serverkonsole vorbehalten.</p></section>"
     return content
+
+# Privileged operations use a separate root service with a fixed allowlist.
+SAFE_PACKAGES = ("nmap","smartmontools","nvme-cli","testdisk","gddrescue","yara","rsync","borgbackup","ipxe","tcpdump")
+HELPER_SOCKET = "/run/openit-helper/control.sock"
+def helper_request(action, target):
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+            s.settimeout(180)
+            s.connect(HELPER_SOCKET)
+            s.sendall((json.dumps({"action":action,"target":target})+"\n").encode())
+            with s.makefile("rb") as stream:
+                return json.loads(stream.readline(65536))
+    except (OSError,ValueError):
+        return {"ok":False,"message":"Helper nicht erreichbar oder Zeitlimit überschritten."}
+
+def software_page(user, token):
+    packages = installed_packages()
+    rows = []
+    for name in SAFE_PACKAGES:
+        status = "Unbekannt" if packages is None else packages.get(name,"Nicht installiert")
+        action = ""
+        if user["role"]=="admin":
+            action = '<form method="post" action="/software">'+hidden_csrf(token)+'<input type="hidden" name="package" value="'+name+'"><button>Installieren / aktualisieren</button></form>'
+        rows.append("<tr><td>"+name+"</td><td>"+esc(status)+"</td><td>"+action+"</td></tr>")
+    return "<h1>Softwarecenter</h1><section><p>Nur freigegebene Pakete aus den konfigurierten Debian-Quellen. DHCP, TFTP, Samba und andere Netzwerkdienste bleiben von der automatischen Installation ausgeschlossen.</p><table><tr><th>Paket</th><th>Version</th><th>Aktion</th></tr>"+"".join(rows)+"</table></section>"
+
+def boot_menu():
+    # A preliminary local menu, not a PXE server or an ISO chainloader.
+    return "#!ipxe\nmenu OpenIT-ServiceBox\nitem shell iPXE Shell\nitem exit Boot verlassen\nchoose --default exit --timeout 10000 selected || exit\ngoto ${selected}\n:shell\nshell\nexit\n:exit\nexit\n"
+
+def pxe_page():
+    rows = interfaces()
+    roles = network_roles()
+    return "<h1>PXE-Boot</h1><section><h2>Vorbereitung</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP und TFTP sind nicht eingerichtet. Das lokale iPXE-Beispielmenü kann geprüft werden, startet aber noch keine Rettungssysteme.</p><pre>"+esc(boot_menu())+"</pre></section>"
 
 def uptime():
     seconds = int(float(Path("/proc/uptime").read_text().split()[0]))
@@ -385,7 +425,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}small{color:#5465
 def page(title, content, user=None, csrf=""):
     nav = "<nav><strong>OpenIT-ServiceBox</strong>"
     if user:
-        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a>'
+        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a><a href="/software">Software</a><a href="/pxe">PXE-Boot</a>'
         if user["role"]=="admin":
             nav += '<a href="/users">Benutzer</a><a href="/logs">Aktivitätsprotokoll</a>'
         nav += '<span>'+esc(user["username"])+'</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><button>Abmelden</button></form>'
@@ -465,8 +505,12 @@ class Handler(BaseHTTPRequestHandler):
             metrics = [("CPU-Kerne",info["cpu_count"],None),("RAM belegt",str(ram)+" %",ram),("Speicher belegt",str(disk_pct)+" %",disk_pct),("Laufzeit",uptime(),None)]
             cards = "".join('<div class="metric">'+esc(label)+'<strong>'+esc(val)+'</strong>'+('<progress max="100" value="'+str(pct)+'"></progress>' if pct is not None else '')+'</div>' for label,val,pct in metrics)
             content = '<h1>Dashboard</h1><div class="metrics">'+cards+'</div><section><h2>Systemübersicht</h2>'+table(zip(labels,info.values()))+"</section>"
+        elif path=="/software":
+            content = software_page(user,token)
+        elif path=="/pxe":
+            content = pxe_page()
         elif path=="/system":
-            content = system_page(user)
+            content = system_page(user,token)
         elif path=="/network":
             content = network_page(user,token)
         elif path=="/modules":
@@ -515,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             token = new_session(username)
             self.redirect("/",(("Set-Cookie","osb_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800"),("Set-Cookie","osb_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")))
-        elif self.path in ("/modules","/users","/network"):
+        elif self.path in ("/modules","/users","/network","/software","/service-action"):
             token = self.cookie("osb_session")
             user = session_user(token)
             if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),value("csrf")):
@@ -524,6 +568,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if self.path=="/modules":
                     set_module(value("module"),int(value("enabled")),user["username"])
+                elif self.path in ("/software","/service-action"):
+                    action = "install" if self.path=="/software" else value("action")
+                    target = value("package") if self.path=="/software" else value("unit")
+                    if (self.path=="/software" and target not in SAFE_PACKAGES) or (self.path=="/service-action" and (target!="clamav-freshclam.service" or action not in ("start","stop","restart"))):
+                        raise ValueError("Nicht freigegeben")
+                    result = helper_request(action,target)
+                    audit(user["username"],action+(" OK" if result.get("ok") else " Fehler"),target)
+                    self.respond(200 if result.get("ok") else 503,page("Ergebnis","<section><h1>Ergebnis</h1><pre>"+esc(result.get("message","Unbekannt"))+"</pre><a href=\"/software\">Softwarecenter</a> · <a href=\"/system\">System</a></section>",user,token_hash(token)))
+                    return
                 elif self.path=="/network":
                     set_network_role(value("interface"),value("role"),user["username"])
                 else:

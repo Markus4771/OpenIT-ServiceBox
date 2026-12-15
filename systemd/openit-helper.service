@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenIT-ServiceBox restricted system helper
+After=local-fs.target
+[Service]
+Type=simple
+User=root
+Group=openit-servicebox
+RuntimeDirectory=openit-helper
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 /opt/openit-servicebox/current/helper.py
+Restart=on-failure
+UMask=0077
+[Install]
+WantedBy=multi-user.target
