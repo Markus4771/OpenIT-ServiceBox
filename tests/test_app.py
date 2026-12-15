@@ -180,3 +180,28 @@ class HelperTests(unittest.TestCase):
             self.assertIn("PXE-Dienstverwaltung",app.pxe_controls({"role":"technician"},"token"))
             self.assertNotIn('name="operation"',app.pxe_controls({"role":"technician"},"token"))
             self.assertIn("Netzisolation geprüft",app.pxe_controls({"role":"admin"},"token"))
+
+    def test_pxe_result_empty(self):
+        self.assertIn("Aktion erfolgreich.",app.pxe_result("openit-pxe.service","stop",{"ok":True,"message":"\n"}))
+        self.assertIn("Aktion fehlgeschlagen.",app.pxe_result("openit-pxe.service","start",{"ok":False,"message":""}))
+        self.assertIn("&lt;test&gt;",app.pxe_result("openit-pxe.service","journal",{"ok":True,"message":"<test>"}))
+
+    def test_pxe_stop_checks_state(self):
+        import helper
+        import subprocess
+        results = [subprocess.CompletedProcess([],0,"",""),subprocess.CompletedProcess([],0,"inactive\n","")]
+        with patch.object(helper.subprocess,"run",side_effect=results):
+            result = helper.execute("stop","openit-pxe.service")
+            self.assertTrue(result["ok"])
+            self.assertIn("inactive",result["message"])
+        results = [subprocess.CompletedProcess([],0,"",""),subprocess.CompletedProcess([],0,"active\n","")]
+        with patch.object(helper.subprocess,"run",side_effect=results):
+            self.assertFalse(helper.execute("stop","openit-pxe.service")["ok"])
+
+    def test_pxe_gate_error_visible(self):
+        import helper
+        with patch.object(helper,"verify_pxe",side_effect=ValueError("Konfiguration geändert")),patch.object(helper.subprocess,"run") as run:
+            result = helper.execute("start","openit-pxe.service")
+            self.assertFalse(result["ok"])
+            self.assertIn("Konfiguration geändert",result["message"])
+            run.assert_not_called()

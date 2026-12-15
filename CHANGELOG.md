@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.6.1-dev
+- Leere Ergebnisanzeige korrigiert, tatsächlichen Dienstzustand geprüft, Freigabefehler im Web und Journal sichtbar; lokale check-pxe-Diagnose ohne Start.
+- Web-Startursache noch nicht bestätigt; Freigabeprüfung unverändert.
+
 ## 0.2.6-dev
 - PXE-Webstatus, begrenzte Journalabfrage, Stoppen, lokal freigegebener Start/Neustart und Konfigurationsvorschau.
 - Root-Freigabe bindet Dienstkonfiguration und Adresse; Netzprüfung vor Start. Keine Autostartsteuerung. Update 0.2.5-dev praktisch bestätigt.

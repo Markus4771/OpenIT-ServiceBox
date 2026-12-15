@@ -80,3 +80,5 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 
 | OSB-075 | Teilweise implementiert | Hoch | 0.2.6-dev | PXE-Webstatus, Journal, Stoppen, lokal freigegebener Start/Neustart und Vorschau; Praxistest offen |
 | OSB-076 | Offen | Hoch | 0.2.7-dev | DHCP-Leases, sichere Konfigurationsübernahme, Bootloader-Aktualisierung, UEFI und Rettungsprofile |
+
+| OSB-077 | Teilweise implementiert | Hoch | 0.2.6.1-dev | Sichtbare Ergebnisse, tatsächlicher Dienststatus und konkrete Freigabefehler; Web-Start erneut testen |

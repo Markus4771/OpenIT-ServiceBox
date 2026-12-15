@@ -710,6 +710,12 @@ document.getElementById('uploadbutton').addEventListener('click', function () {
 });
 """
 
+def pxe_result(unit,action,result):
+    ok = bool(result.get("ok"))
+    message = (result.get("message") or "").strip() or ("Aktion erfolgreich." if ok else "Aktion fehlgeschlagen.")
+    heading = "Protokoll" if action=="journal" and ok else ("Aktion erfolgreich" if ok else "Aktion fehlgeschlagen")
+    return '<section role="status"><h2 style="color:'+("#166534" if ok else "#991b1b")+'">'+heading+'</h2><p>'+esc(unit)+'</p><pre>'+esc(message)+'</pre><a href="/pxe">PXE-Verwaltung aktualisieren</a></section>'
+
 def pxe_controls(user,token):
     rows = [r for r in service_inventory() if r[0] in PXE_UNITS]
     content = "<section><h2>PXE-Dienstverwaltung</h2>"+table([("Dienst","Ladestatus","Aktiv","Detail","Autostart")]+rows)
@@ -981,7 +987,7 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Nicht freigegeben")
                         result = helper_request(action,unit)
                         audit(user["username"],action+(" OK" if result.get("ok") else " Fehler"),unit)
-                        self.respond(200 if result.get("ok") else 503,page("PXE-Ergebnis","<section><h1>PXE-Ergebnis</h1><pre>"+esc(result.get("message") or "Aktion abgeschlossen")+"</pre><a href=\"/pxe\">Zurück</a></section>",user,token_hash(token)))
+                        self.respond(200 if result.get("ok") else 503,page("PXE-Ergebnis",pxe_result(unit,action,result)+pxe_page(user,token),user,token_hash(token)))
                         return
                     elif value("operation")=="plan":
                         mode = value("mode")

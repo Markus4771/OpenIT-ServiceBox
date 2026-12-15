@@ -24,6 +24,11 @@ def checked(args):
     result = subprocess.run(args,env=ENV,capture_output=True,text=True,timeout=15,check=True)
     return result.stdout
 
+def error_detail(exc):
+    if isinstance(exc,subprocess.CalledProcessError):
+        return ("Befehl fehlgeschlagen: "+str(exc.returncode)+"; "+((exc.stderr or exc.stdout or "").strip()))[-2000:]
+    return (str(exc) or type(exc).__name__)[-2000:]
+
 def root_file(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError("Konfigurationsdatei fehlt oder ist ein Symlink")
@@ -120,8 +125,10 @@ def execute(action,target):
         if target in PXE_UNITS and action in ("start","restart"):
             try:
                 verify_pxe(target)
-            except (ValueError,OSError,KeyError,subprocess.SubprocessError):
-                return {"ok":False,"message":"PXE-Freigabe oder Netzprüfung fehlt/ungültig. Lokal prüfen und erneut freigeben."}
+            except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+                detail = error_detail(exc)
+                print("PXE-Prüfung fehlgeschlagen: "+target+" "+detail,flush=True)
+                return {"ok":False,"message":"PXE-Freigabe oder Netzprüfung fehlgeschlagen: "+detail}
         # Refuse packages with a service-start path until isolated installation is implemented.
         # rsync and smartmontools can ship systemd services; leave their installation manual.
         if action=="install" and target in ("rsync","smartmontools","borgbackup"):
@@ -138,9 +145,20 @@ def execute(action,target):
             if any(p in ("rsync","smartmontools","borgbackup") for p in changes):
                 return {"ok":False,"message":"Dienstabhängigkeit nicht freigegeben."}
         result = subprocess.run(args,env=ENV,capture_output=True,text=True,timeout=120)
-        return {"ok":result.returncode==0,"message":(result.stdout+"\n"+result.stderr)[-6000:]}
-    except (OSError,subprocess.TimeoutExpired):
-        return {"ok":False,"message":"Systemaktion fehlgeschlagen oder Zeitlimit erreicht; Paketstatus lokal prüfen."}
+        message = (result.stdout+"\n"+result.stderr).strip()[-6000:]
+        if target in PXE_UNITS and action in ("start","stop","restart"):
+            state_result = subprocess.run(["/usr/bin/systemctl","show","--property=ActiveState","--value","--",target],env=ENV,capture_output=True,text=True,timeout=10)
+            state = state_result.stdout.strip() or "unbekannt"
+            ok = result.returncode==0 and state_result.returncode==0 and state==("inactive" if action=="stop" else "active")
+            message = ("Dienstaktion erfolgreich" if ok else "Dienstaktion fehlgeschlagen oder Zielzustand nicht erreicht")+": "+target+"; Status: "+state+("\n"+message if message else "")
+            print(message,flush=True)
+            return {"ok":ok,"message":message}
+        if not message:
+            message = "Keine Protokolleinträge vorhanden." if action=="journal" and result.returncode==0 else ("Aktion erfolgreich." if result.returncode==0 else "Aktion fehlgeschlagen.")
+        return {"ok":result.returncode==0,"message":message}
+    except (OSError,subprocess.TimeoutExpired) as exc:
+        print("Systemaktion fehlgeschlagen: "+target+" "+error_detail(exc),flush=True)
+        return {"ok":False,"message":"Systemaktion fehlgeschlagen: "+error_detail(exc)}
     finally:
         LOCK.release()
 
@@ -170,7 +188,14 @@ if __name__=="__main__":
             except (ValueError,OSError,subprocess.SubprocessError) as exc:
                 sys.exit(str(exc))
             sys.exit(0)
-        sys.exit("Verwendung: helper.py approve-pxe DIENST ADRESSE")
+        if len(sys.argv)==3 and sys.argv[1]=="check-pxe" and os.geteuid()==0:
+            try:
+                verify_pxe(sys.argv[2])
+                print("PXE-Freigabe und Netzprüfung OK; kein Dienst gestartet.")
+            except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+                sys.exit(error_detail(exc))
+            sys.exit(0)
+        sys.exit("Verwendung: helper.py approve-pxe DIENST ADRESSE oder check-pxe DIENST")
     path = "/run/openit-helper/control.sock"
     try:
         os.unlink(path)
