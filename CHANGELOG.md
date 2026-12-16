@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.12-dev
+- Automatische Installation von GParted Live 1.8.1-6 und SystemRescue 13.03 (AMD64), HTTPS, fest hinterlegte offizielle SHA256, automatische PXE-IP-Erkennung, serialisierte Hintergrundaufträge und SQLite-Status mit manuellem Reload. Keine automatische Bootprofilaktivierung.
+- Fest definierte Versionen statt dynamischem Versionsfinder; keine GPG-Prüfung, Clonezilla weiterhin manuell. Download und Boot praktisch offen.
+- Katalogtest aus 0.2.11 korrigiert (CI erfolgreich vor dieser Erweiterung).
+
 ## 0.2.11-dev
 - SystemRescue ISO-Import mit SHA256 und interner SHA512-Prüfung, festen ArchISO-HTTP-Aliasen, inaktivem Profil, DHCP/BOOTIF und nomdlvm. Separater Microcode nicht geladen; Praxistest offen.
 - Schutz referenzierter ArchISO-Dateien, Regressionstest mit simulierter Extraktion. Keine Änderung der DHCP-Konfiguration oder automatische Datenträgeraktion.

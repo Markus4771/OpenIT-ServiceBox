@@ -119,3 +119,8 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 - [x] SystemRescue AMD64 ISO-Import, SHA256/SHA512, begrenzte HTTP-Aliase, inaktives Bootprofil und Regressionstest implementiert.
 - [ ] SystemRescue BIOS/UEFI mit DHCP und BOOTIF praktisch testen; optionale Microcode-Initrds prüfen.
 - [ ] Automatische Herstellerdownloads und Fortschritt; GParted-Praxistest weiterhin offen.
+
+## 0.2.12-dev
+- [x] Automatische Installation fest definierter GParted/SystemRescue-Versionen, Hersteller-SHA256, PXE-IP-Erkennung und Auftragsstatus implementiert.
+- [ ] Download-Praxistest, Clonezilla-Downloadquelle, dynamische Versionsauswahl und Signaturprüfung.
+- [ ] Live-Fortschritt ohne Seitenreload, Abbruch, Wiederaufnahme und Neustartbereinigung.

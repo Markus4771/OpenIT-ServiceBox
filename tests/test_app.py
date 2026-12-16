@@ -163,6 +163,20 @@ class AppTests(unittest.TestCase):
         (app.boot_root()/(prefix+"-airootfs.sfs")).unlink()
         self.assertNotIn(row["kernel"],app.boot_menu())
 
+    def test_rescue_download_catalog(self):
+        for kind,(_,version,name,url,digest) in app.RESCUE_DOWNLOADS.items():
+            self.assertTrue(name.endswith("-amd64.iso"))
+            self.assertTrue(url.startswith("https://"))
+            self.assertEqual(len(digest),64)
+        self.assertIn("Installieren",app.rescue_download_panel({"role":"admin"},"test"))
+        self.assertNotIn("<button>Installieren",app.rescue_download_panel({"role":"technician"},"test"))
+        with self.assertRaises(ValueError):
+            app.start_rescue_job("unknown","admin")
+        redirect = app.RescueRedirect()
+        for url in ("http://downloads.sourceforge.net/a","https://127.0.0.1/a","https://evil.example/a"):
+            with self.assertRaises(ValueError):
+                redirect.redirect_request(None,None,302,"",{},url)
+
     def test_upload_and_checksum(self):
         import io
         import hashlib

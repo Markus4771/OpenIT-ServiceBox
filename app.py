@@ -22,6 +22,7 @@ import ipaddress
 import stat
 import threading
 import tempfile
+import urllib.request
 from contextlib import contextmanager
 
 VERSION = Path(__file__).with_name("VERSION").read_text().strip()
@@ -75,6 +76,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS boot_entries (id INTEGER PRIMARY KEY, title TEXT NOT NULL, kernel TEXT NOT NULL, initrd TEXT NOT NULL, args TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS network_roles (interface TEXT PRIMARY KEY, mac TEXT NOT NULL, role TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS module_preferences (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
+        CREATE TABLE IF NOT EXISTS rescue_jobs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, received INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
         """)
         for row in c.execute("SELECT id,kernel,initrd,args FROM boot_entries WHERE title LIKE 'Clonezilla Live %'").fetchall():
@@ -877,8 +879,115 @@ RESCUE_CATALOG = (
     ("GParted Live","https://gparted.org/livecd.php","Partitionierung","Kernel, Initrd und Live-Dateisystem"),
 )
 
+# Version-pinned vendor downloads; hashes obtained from official checksum files.
+RESCUE_DOWNLOADS = {
+    "gparted": ("GParted Live", "1.8.1-6", "gparted-live-1.8.1-6-amd64.iso", "https://downloads.sourceforge.net/project/gparted/gparted-live-stable/1.8.1-6/gparted-live-1.8.1-6-amd64.iso", "d789c38779f0d6f7026c12f44c2c52a04f66e28a1aea7d51f3045ad1bbf28411"),
+    "systemrescue": ("SystemRescue", "13.03", "systemrescue-13.03-amd64.iso", "https://fastly-cdn.system-rescue.org/releases/13.03/systemrescue-13.03-amd64.iso", "b71b98ba6b92145524cb1a72206b9888a59861ad6fb05d127faf618ca0136891"),
+}
+RESCUE_JOB_LOCK = threading.Lock()
+
+class RescueRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlsplit(newurl)
+        host = parsed.hostname or ""
+        if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None,443) or not (host in ("fastly-cdn.system-rescue.org","downloads.sourceforge.net") or host.endswith(".dl.sourceforge.net")):
+            raise ValueError("Nicht freigegebene Download-Weiterleitung")
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def rescue_pxe_address():
+    addresses = json.loads(subprocess.run(["/usr/sbin/ip","-j","-4","address","show"],capture_output=True,text=True,timeout=5,check=True).stdout)
+    roles = network_roles()
+    selected = {name for name,status,mac in interfaces() if status=="up" and roles.get(name)==(mac,"pxe")}
+    candidates = [a["local"] for r in addresses if r["ifname"] in selected for a in r.get("addr_info",[]) if a.get("family")=="inet"]
+    if len(candidates)!=1:
+        raise ValueError("Genau eine IPv4-Adresse auf der PXE-Schnittstelle erforderlich")
+    validate_boot_network(candidates[0])
+    return candidates[0]
+
+def rescue_job_update(job,state,message,received=None,total=None):
+    with db() as c:
+        c.execute("UPDATE rescue_jobs SET state=?,message=?,received=coalesce(?,received),total=coalesce(?,total) WHERE id=?",(state,message,received,total,job))
+
+def rescue_download(job,kind,address,actor):
+    title,version,name,url,digest = RESCUE_DOWNLOADS[kind]
+    try:
+        # Keep upload/import serialized, including the verified ISO between both steps.
+        with UPLOAD_LOCK:
+            root = boot_root()
+            root.mkdir(mode=0o700,exist_ok=True)
+            if (root/name).exists():
+                if boot_checksum(name)!=digest:
+                    raise ValueError("Vorhandene ISO hat falsche SHA256; bitte manuell prüfen")
+            else:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),RescueRedirect())
+                with opener.open(urllib.request.Request(url,headers={"User-Agent":"OpenIT-ServiceBox/0.2.12"}),timeout=30) as response:
+                    size = int(response.headers.get("Content-Length","0"))
+                    if not 0<size<=MAX_BOOT_FILE:
+                        raise ValueError("Ungültige oder unbekannte Downloadgröße")
+                    if shutil.disk_usage(root).free < size*3+MIN_FREE:
+                        raise ValueError("Nicht genug Speicherplatz für ISO und Extraktion")
+                    rescue_job_update(job,"download","ISO wird heruntergeladen",0,size)
+                    class Progress:
+                        received = 0
+                        last = 0
+                        started = time.monotonic()
+                        def read(self,n):
+                            if time.monotonic()-self.started > 7200:
+                                raise TimeoutError("Download-Zeitlimit überschritten")
+                            data = response.read(n)
+                            self.received += len(data)
+                            if self.received-self.last>=8*1024**2 or not data or self.received==size:
+                                rescue_job_update(job,"download","ISO wird heruntergeladen",self.received,size)
+                                self.last = self.received
+                            return data
+                    import_boot_stream(name,Progress(),size,digest)
+            rescue_job_update(job,"import","SHA256 geprüft; Bootdateien werden extrahiert")
+            validate_boot_network(address)
+            if kind=="systemrescue":
+                systemrescue_import(name,digest,address,actor)
+            else:
+                debian_live_import(kind,name,digest,address,actor)
+        rescue_job_update(job,"done","Installiert; Bootprofil unter Bootprofile aktivieren")
+        audit(actor,"Rettungssystem automatisch installiert",name)
+    except Exception as exc:
+        rescue_job_update(job,"error",str(exc)[:500])
+        audit(actor,"Rettungssystem Installation fehlgeschlagen",name)
+    finally:
+        RESCUE_JOB_LOCK.release()
+
+def start_rescue_job(kind,actor):
+    if kind not in RESCUE_DOWNLOADS:
+        raise ValueError("Rettungssystem nicht freigegeben")
+    address = rescue_pxe_address()
+    if not RESCUE_JOB_LOCK.acquire(blocking=False):
+        raise ValueError("Ein Installationsauftrag läuft bereits")
+    try:
+        with db() as c:
+            c.execute("UPDATE rescue_jobs SET state='error',message='Vorheriger Auftrag unterbrochen' WHERE state IN ('download','import','queued')")
+            job = c.execute("INSERT INTO rescue_jobs(kind,state,message,created) VALUES (?,'queued','Auftrag gestartet',?)",(kind,int(time.time()))).lastrowid
+        threading.Thread(target=rescue_download,args=(job,kind,address,actor),daemon=True).start()
+    except Exception:
+        RESCUE_JOB_LOCK.release()
+        raise
+
+def rescue_download_panel(user,token):
+    content = "<section><h2>Rettungssysteme automatisch installieren</h2><p>Fest geprüfte AMD64-Versionen; Internet nur zur Installation. PXE-IP wird automatisch ermittelt. Profile bleiben inaktiv.</p>"
+    with db() as c:
+        jobs = c.execute("SELECT * FROM rescue_jobs ORDER BY id DESC LIMIT 10").fetchall()
+    for kind,(title,version,name,url,digest) in RESCUE_DOWNLOADS.items():
+        content += "<h3>"+esc(title+" "+version)+"</h3>"
+        if user and user["role"]=="admin":
+            content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="rescue-install"><input type="hidden" name="kind" value="'+esc(kind)+'"><button>Installieren</button></form>'
+    content += '<p><a href="/pxe">Status aktualisieren</a></p>'
+    for row in jobs:
+        content += "<p>"+esc(RESCUE_DOWNLOADS.get(row["kind"],(row["kind"],))[0])+" · "+esc(row["state"])+" · "+esc(row["message"])
+        if row["total"]:
+            content += " · "+str(round(100*row["received"]/row["total"],1))+" %"
+        content += "</p>"
+    return content+"</section>"
+
 def rescue_catalog(user=None,token=''):
-    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue: ArchISO-Import mit SHA256/SHA512. Automatische Downloads noch offen.</p>"
+    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue: ArchISO-Import mit SHA256/SHA512. Automatische Installation für ausgewählte feste Versionen verfügbar; manueller Import als Expertenmodus.</p>"
     for name,url,task,files in RESCUE_CATALOG:
         content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: '+esc({"Clonezilla Live":"BIOS/UEFI praktisch bestätigt","GParted Live":"Import implementiert, Boot-Test offen","SystemRescue":"Import implementiert, Boot-Test offen"}.get(name,"Integration offen"))+'</p>'
     if user and user["role"]=="admin":
@@ -928,6 +1037,7 @@ def pxe_page(user,token):
     files = boot_library()
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP nur nach lokaler Freigabe starten. Separater HTTP-Bootdienst auf Port 8081. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
     content += pxe_controls(user,token)
+    content += rescue_download_panel(user,token)
     content += rescue_catalog(user,token)
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
@@ -1202,6 +1312,12 @@ class Handler(BaseHTTPRequestHandler):
                             plan = dhcp_plan(value("address"),mode,value("start"),value("end"))
                         self.respond(200,page("PXE-Vorschau","<section><h1>Konfigurationsvorschau</h1><pre>"+esc(plan)+"</pre><a href=\"/pxe\">Zurück</a></section>",user,token_hash(token)))
                         return
+                    elif value("operation")=="rescue-install":
+                        try:
+                            start_rescue_job(value("kind"),user["username"])
+                        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                            self.respond(400,page("Installation",pxe_result("Rettungssystem","install",{"ok":False,"message":str(exc)})+pxe_page(user,token),user,token_hash(token)))
+                            return
                     elif value("operation")=="clonezilla-import":
                         try:
                             clonezilla_import(value("iso"),value("expected"),value("address"),user["username"])
