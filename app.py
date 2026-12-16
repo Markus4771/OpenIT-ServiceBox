@@ -955,13 +955,41 @@ def rescue_download(job,kind,address,actor):
     finally:
         RESCUE_JOB_LOCK.release()
 
+def rescue_profiles(kind):
+    if kind not in ("clonezilla","gparted","systemrescue"):
+        return []
+    result = []
+    for row in boot_entries():
+        if not re.fullmatch(kind+r"-[0-9a-f]{16}-vmlinuz",row["kernel"]):
+            continue
+        prefix = row["kernel"].removesuffix("-vmlinuz")
+        required = (row["kernel"],prefix+"-initrd.img")
+        required += systemrescue_required(row["kernel"]) if kind=="systemrescue" else (prefix+"-filesystem.squashfs",)
+        try:
+            if row["initrd"]!=required[1]:
+                continue
+            for name in required:
+                boot_file(name)
+        except (ValueError,OSError):
+            continue
+        result.append(row)
+    return result
+
+def rescue_installed(kind):
+    digest = RESCUE_DOWNLOADS[kind][4]
+    return any(row["kernel"]==kind+"-"+digest[:16]+"-vmlinuz" for row in rescue_profiles(kind))
+
 def start_rescue_job(kind,actor):
     if kind not in RESCUE_DOWNLOADS:
         raise ValueError("Rettungssystem nicht freigegeben")
+    if rescue_installed(kind):
+        raise ValueError("Diese Version ist bereits installiert")
     address = rescue_pxe_address()
     if not RESCUE_JOB_LOCK.acquire(blocking=False):
         raise ValueError("Ein Installationsauftrag läuft bereits")
     try:
+        if rescue_installed(kind):
+            raise ValueError("Diese Version ist bereits installiert")
         with db() as c:
             c.execute("UPDATE rescue_jobs SET state='error',message='Vorheriger Auftrag unterbrochen' WHERE state IN ('download','import','queued')")
             job = c.execute("INSERT INTO rescue_jobs(kind,state,message,created) VALUES (?,'queued','Auftrag gestartet',?)",(kind,int(time.time()))).lastrowid
@@ -970,21 +998,73 @@ def start_rescue_job(kind,actor):
         RESCUE_JOB_LOCK.release()
         raise
 
-def rescue_download_panel(user,token):
-    content = "<section><h2>Rettungssysteme automatisch installieren</h2><p>Fest geprüfte AMD64-Versionen; Internet nur zur Installation. PXE-IP wird automatisch ermittelt. Profile bleiben inaktiv.</p>"
+RESCUE_STATES = {"queued":"Auftrag gestartet","download":"Download läuft","import":"Bootdateien werden verarbeitet","done":"Abgeschlossen","error":"Fehler"}
+
+def rescue_download_panel(user,token,fragment=False):
+    content = ""
     with db() as c:
         jobs = c.execute("SELECT * FROM rescue_jobs ORDER BY id DESC LIMIT 10").fetchall()
-    for kind,(title,version,name,url,digest) in RESCUE_DOWNLOADS.items():
-        content += "<h3>"+esc(title+" "+version)+"</h3>"
-        if user and user["role"]=="admin":
-            content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="rescue-install"><input type="hidden" name="kind" value="'+esc(kind)+'"><button>Installieren</button></form>'
-    content += '<p><a href="/pxe">Status aktualisieren</a></p>'
+    busy = RESCUE_JOB_LOCK.locked()
+    admin = user and user["role"]=="admin"
+    for kind,title in (("clonezilla","Clonezilla Live"),("gparted","GParted Live"),("systemrescue","SystemRescue")):
+        profiles = rescue_profiles(kind)
+        available = RESCUE_DOWNLOADS.get(kind)
+        content += '<div class="pxe-service"><div><h3>'+esc(title)+'</h3>'
+        if profiles:
+            content += "<p>Installierte Bootprofile: "+str(len(profiles))+"</p>"
+        for row in profiles:
+            content += "<p>"+esc(row["title"])+" · "+("PXE aktiv" if row["enabled"] else "PXE inaktiv")+"</p>"
+            if admin:
+                common = '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="id" value="'+str(row["id"])+'">'
+                content += common+'<input type="hidden" name="operation" value="toggle"><button name="enabled" value="'+str(1-int(row["enabled"]))+'">'+("Deaktivieren" if row["enabled"] else "Aktivieren")+'</button></form>'
+                if not row["enabled"]:
+                    content += common+'<input type="hidden" name="operation" value="rescue-remove-profile"><label><input type="checkbox" name="confirm" value="yes" required> Profil entfernen (ISO und Bootdateien bleiben erhalten)</label><button>Profil entfernen</button></form>'
+        if available:
+            content += "<p>Katalogversion: "+esc(available[1])+" · AMD64</p>"
+            if rescue_installed(kind):
+                content += "<p><strong>Installiert</strong></p>"
+            elif admin:
+                content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="rescue-install"><input type="hidden" name="kind" value="'+kind+'"><button'+(" disabled" if busy else "")+'>Installieren</button></form>'
+        else:
+            content += "<p>Manueller Import im Expertenbereich.</p>"
+        content += "</div></div>"
+    content += '<h3>Installationsaufträge</h3><p><a href="/pxe">Status aktualisieren</a></p>'
     for row in jobs:
-        content += "<p>"+esc(RESCUE_DOWNLOADS.get(row["kind"],(row["kind"],))[0])+" · "+esc(row["state"])+" · "+esc(row["message"])
-        if row["total"]:
-            content += " · "+str(round(100*row["received"]/row["total"],1))+" %"
+        state = row["state"]
+        if state in ("queued","download","import") and not busy:
+            state = "error"
+            message = "Auftrag unterbrochen; Installation erneut starten"
+        else:
+            message = row["message"]
+        content += "<p>"+esc(RESCUE_DOWNLOADS.get(row["kind"],(row["kind"],))[0])+" · "+esc(RESCUE_STATES.get(state,state))+" · "+esc(message)
+        if row["total"] and state=="download":
+            pct = max(0,min(100,round(100*row["received"]/row["total"],1)))
+            content += ' · '+str(pct)+' % <progress max="100" value="'+str(pct)+'"></progress>'
+        elif state in ("queued","import"):
+            content += ' <progress></progress>'
         content += "</p>"
-    return content+"</section>"
+    if fragment:
+        return content
+    return '<section><h2>Rettungssysteme automatisch installieren</h2><p>Lokale AMD64-Bootprofile; Internet nur für Downloads. Aktivierung separat.</p><div id="rescue-status">'+content+'</div><script src="/rescue-status.js" defer></script></section>'
+
+RESCUE_STATUS_JS = """
+let rescuePending = false;
+async function refreshRescue() {
+    const panel = document.getElementById('rescue-status');
+    if (!panel || rescuePending || panel.contains(document.activeElement)) return;
+    rescuePending = true;
+    try {
+        const response = await fetch('/rescue-status', {cache:'no-store'});
+        if (response.ok && !response.redirected && !panel.contains(document.activeElement)) {
+            const html = await response.text();
+            if (!panel.contains(document.activeElement)) panel.innerHTML = html;
+        }
+    } catch (error) {
+        // Keep the last known state if the connection is unavailable.
+    } finally { rescuePending = false; }
+}
+setInterval(refreshRescue, 3000);
+"""
 
 def rescue_catalog(user=None,token=''):
     content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue: ArchISO-Import mit SHA256/SHA512. Automatische Installation für ausgewählte feste Versionen verfügbar; manueller Import als Expertenmodus.</p>"
@@ -1038,7 +1118,7 @@ def pxe_page(user,token):
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP nur nach lokaler Freigabe starten. Separater HTTP-Bootdienst auf Port 8081. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
     content += pxe_controls(user,token)
     content += rescue_download_panel(user,token)
-    content += rescue_catalog(user,token)
+    content += "<details><summary>Expertenmodus – manueller ISO-Import</summary>"+rescue_catalog(user,token)+"</details>"
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
     content += "<section><h2>BIOS- und UEFI-Bootdateien</h2><p>iPXE-Binaries aus vertrauenswürdiger Quelle importieren. Formatprüfung ersetzt keine Herstellerprüfsumme. ARM64-Server kann auch x86-Clients bedienen.</p>"+table([("Datei","Status","Bytes")]+loader_inventory())+"<p>TFTP-Konfigurationsvorschau (keine Aktivierung):</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py boot-plan 192.168.77.1</pre></section>"
@@ -1179,6 +1259,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.login_page()
             else:
                 self.redirect("/login")
+            return
+        if path=="/rescue-status.js":
+            self.respond(200,RESCUE_STATUS_JS.encode(),"application/javascript; charset=utf-8")
+            return
+        if path=="/rescue-status":
+            self.respond(200,rescue_download_panel(user,token,fragment=True).encode(),"text/html; charset=utf-8")
             return
         if path=="/boot-upload.js":
             self.respond(200,UPLOAD_JS.encode(),"application/javascript; charset=utf-8")
@@ -1350,6 +1436,11 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     elif value("operation")=="delete-file" and value("confirm")=="yes":
                         delete_boot_file(value("name"),user["username"])
+                    elif value("operation")=="rescue-remove-profile" and value("confirm")=="yes":
+                        entry = int(value("id"))
+                        if not any(row["id"]==entry for kind in ("clonezilla","gparted","systemrescue") for row in rescue_profiles(kind)):
+                            raise ValueError("Kein Rettungsprofil")
+                        delete_boot_profile(entry,user["username"])
                     elif value("operation")=="delete-profile":
                         delete_boot_profile(int(value("id")),user["username"])
                     elif value("operation")=="toggle":

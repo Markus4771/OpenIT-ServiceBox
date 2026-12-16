@@ -124,3 +124,8 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 - [x] Automatische Installation fest definierter GParted/SystemRescue-Versionen, Hersteller-SHA256, PXE-IP-Erkennung und Auftragsstatus implementiert.
 - [ ] Download-Praxistest, Clonezilla-Downloadquelle, dynamische Versionsauswahl und Signaturprüfung.
 - [ ] Live-Fortschritt ohne Seitenreload, Abbruch, Wiederaufnahme und Neustartbereinigung.
+
+## 0.2.13-dev
+- [x] GParted automatische Installation und PXE-Boot vom Nutzer bestätigt; neuer Download gegenüber Wiederverwendung einer ISO nicht separat belegt.
+- [x] Live-Status, deutsche Meldungen, Installationsschutz, direkte Profilsteuerung und Expertenmodus implementiert.
+- [ ] SystemRescue Praxistest; Clonezilla-Downloadquelle verifizieren; vollständige Deinstallation inklusive sicherer Dateibereinigung und Neuimport vorhandener Bootdateien; Versionsauswahl.

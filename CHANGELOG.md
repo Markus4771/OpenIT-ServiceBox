@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.13-dev
+- Rettungssystemverwaltung mit Live-Status (3 Sekunden), Fortschrittsbalken, deutschen Meldungen und Erkennung vorhandener vollständiger Bootprofile.
+- Direkte Aktivierung/Deaktivierung, Schutz vor doppelter Kataloginstallation und explizite Entfernung inaktiver Profile ohne Dateilöschung. Expertenimport eingeklappt.
+- GParted Installation und PXE-Boot vom Nutzer bestätigt. SystemRescue Praxistest offen. Clonezilla-Download und vollständige Dateibereinigung noch offen.
+
 ## 0.2.12-dev
 - Automatische Installation von GParted Live 1.8.1-6 und SystemRescue 13.03 (AMD64), HTTPS, fest hinterlegte offizielle SHA256, automatische PXE-IP-Erkennung, serialisierte Hintergrundaufträge und SQLite-Status mit manuellem Reload. Keine automatische Bootprofilaktivierung.
 - Fest definierte Versionen statt dynamischem Versionsfinder; keine GPG-Prüfung, Clonezilla weiterhin manuell. Download und Boot praktisch offen.

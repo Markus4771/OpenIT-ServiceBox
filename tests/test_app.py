@@ -177,6 +177,26 @@ class AppTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 redirect.redirect_request(None,None,302,"",{},url)
 
+    def test_rescue_installed_and_duplicate_guard(self):
+        digest = app.RESCUE_DOWNLOADS["gparted"][4]
+        prefix = "gparted-"+digest[:16]
+        app.boot_root().mkdir()
+        for suffix in ("-vmlinuz","-initrd.img","-filesystem.squashfs"):
+            (app.boot_root()/(prefix+suffix)).write_bytes(b"test")
+        with app.db() as c:
+            c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,0)",("GParted Live "+digest[:8],prefix+"-vmlinuz",prefix+"-initrd.img","boot=live"))
+        self.assertTrue(app.rescue_installed("gparted"))
+        with self.assertRaisesRegex(ValueError,"bereits installiert"):
+            app.start_rescue_job("gparted","admin")
+        panel = app.rescue_download_panel({"role":"admin"},"test")
+        self.assertIn("Installiert",panel)
+        self.assertIn("Aktivieren",panel)
+        self.assertIn("Profil entfernen",panel)
+        self.assertIn("/rescue-status.js",panel)
+        self.assertNotIn("/rescue-status.js",app.rescue_download_panel({"role":"admin"},"test",fragment=True))
+        (app.boot_root()/(prefix+"-filesystem.squashfs")).unlink()
+        self.assertFalse(app.rescue_installed("gparted"))
+
     def test_upload_and_checksum(self):
         import io
         import hashlib
