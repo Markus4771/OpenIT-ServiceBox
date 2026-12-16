@@ -96,3 +96,21 @@ Status: [ ] offen, [x] implementiert (nicht automatisch getestet).
 - [x] GParted Live ISO-Import und Regressionstest implementiert.
 - [ ] GParted BIOS/UEFI praktisch testen.
 - [ ] SystemRescue (ArchISO HTTP-Pfadstruktur), sichere Herstellerdownloads und Fortschrittsverwaltung.
+
+## LINBO – optionales Modul Betriebssystemverteilung
+Quelle: https://github.com/linuxmuster/linuxmuster-linbo7
+LINBO ergänzt Clonezilla, ersetzt es nicht. Alle Aufgaben sind offen. Zielversionen werden nach der Machbarkeitsprüfung in die bestehende Roadmap eingeordnet; die Netzwerkdiagnose bleibt erhalten.
+
+| ID | Status | Priorität | Ziel | Aufgabe |
+|---|---|---|---|---|
+| OSB-083 | Offen | Hoch | Evaluation | LINBO-Standalone-Betrieb ohne vollständiges linuxmuster.net, Lizenz, Abhängigkeiten, Debian 13 AMD64 und Raspberry Pi ARM64 als Server prüfen |
+| OSB-084 | Offen | Hoch | Deployment | LINBO in vorhandenes PXE/iPXE-Menü integrieren; BIOS/UEFI, Offlinebetrieb und Konflikte mit DHCP/TFTP/HTTP prüfen |
+| OSB-085 | Offen | Hoch | Deployment | Optionales Webmodul Betriebssystemverteilung: LINBO-Status, Installation, Konfiguration und Dienstverwaltung über freigegebenen Helper |
+| OSB-086 | Offen | Hoch | Deployment | Master-Images für Windows und Linux erstellen, versionieren, prüfen, sichern und wiederherstellen; kundenspezifische Imagebibliothek und lokale Client-Caches |
+| OSB-087 | Offen | Hoch | Deployment | Clientinventar, MAC-Zuordnung, Hardwaregruppen und Partitionierungsprofile |
+| OSB-088 | Offen | Hoch | Deployment | Verteilungsaufträge, Synchronisierung, Wiederherstellung definierter Rechnerzustände; Rsync/Multicast/BitTorrent je nach geprüfter Unterstützung |
+| OSB-089 | Offen | Mittel | Deployment | Windows-Sysprep, Treiber, Rechnernamen, Domänenbeitritt und Post-Installationsskripte; Zabbix Agent 2 und Netlock RMM über sichere Kundenprofile |
+| OSB-090 | Offen | Hoch | Deployment | Fortschrittsanzeige, Auftragsprotokolle, Installationsberichte, Rollen und Audit; sichere Zielauswahl und ausdrückliche Bestätigung vor Partitionierung oder Überschreiben |
+| OSB-091 | Offen | Hoch | Deployment | Proxmox-Praxistests mit entbehrlichen Testdatenträgern, anschließend ARM64-Host-Test und Regressionstests für bestehende Clonezilla/GParted-Bootprofile |
+
+Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite Freigabe. Kein zweiter DHCP-Server im Produktivnetz. Zugangsdaten und kundenspezifische Geheimnisse nicht in Git speichern.
