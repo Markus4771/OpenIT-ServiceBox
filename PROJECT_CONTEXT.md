@@ -5,3 +5,5 @@ Sicherheit: DHCP nur auf explizit freigegebenem isoliertem Interface; keine Brid
 Stand: 0.2.16-dev. Clonezilla BIOS/UEFI, GParted Installation/PXE, SystemRescue-Konsole und gruppiertes Menü bestätigt. Rettungssystemverwaltung bis 0.2.15 mit automatischen Downloads, Versionsnamen, Deinstallation und Wartezeit. Hardwarediagnose für lokale ServiceBox (CPU/RAM/Sensoren, SMART/NVMe-Lesehelper), Memtest86+ PXE BIOS/UEFI mit lokal vorbereiteten Debian-Bootdateien; Praxistests offen. LINBO OSB-083 bis OSB-091.
 
 Integrationsstrategie: bestehende Werkzeuge bevorzugen, eigene Software auf Orchestrierung, Weboberfläche, sichere Ausführung, Berichte und Kundenprofile konzentrieren. Siehe INTEGRATIONS.md. Keine Fremdkomponente gilt ohne Test und Lizenzprüfung als integriert.
+
+0.2.16.1-dev: USB-SMART mit scan-open und fester Typ-Allowlist, strukturierte Auswertung, USB-Inventar. Physische Tests offen; Hardware-Dashboard und Memtest-Automatisierung noch offen.

@@ -271,6 +271,18 @@ def command(action,target):
         return ["/usr/bin/journalctl","--no-pager","-q","-n","50","-o","short-iso","-u",target]
     raise ValueError("Nicht freigegeben")
 
+SMART_TYPES = re.compile(r"(?:ata|scsi|sat(?:,12|,16)?|sntasmedia|sntjmicron|sntrealtek|usbjmicron|usbprolific|usbsunplus)")
+
+def smart_detect_type(device):
+    # Scan output is data, never a command. Accept only the exact requested device
+    # and explicitly supported transport types, not arbitrary scan arguments.
+    result = subprocess.run(["/usr/sbin/smartctl","--scan-open"],env=ENV,capture_output=True,text=True,timeout=25)
+    for line in result.stdout.splitlines():
+        fields = line.split("#",1)[0].split()
+        if len(fields)==3 and fields[0]==str(device) and fields[1]=="-d" and SMART_TYPES.fullmatch(fields[2]):
+            return fields[2]
+    return None
+
 def hardware_health(action,target):
     # No partitions, device-mapper, arbitrary paths or user-supplied options.
     if not re.fullmatch(r"(?:sd[a-z]+|hd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)",target):
@@ -280,13 +292,31 @@ def hardware_health(action,target):
     if not sysdev.exists() or (sysdev/"partition").exists() or device.is_symlink() or not stat.S_ISBLK(device.stat().st_mode):
         raise ValueError("Kein erkannter lokaler Datenträger")
     if action=="smart-read":
-        args = ["/usr/sbin/smartctl","-n","standby","-H","-A",str(device)]
+        usb = any(re.fullmatch(r"usb[0-9]+",part) for part in sysdev.resolve().parts)
+        dtype = smart_detect_type(device) if usb else None
+        args = ["/usr/sbin/smartctl","-j","-i","-H","-A"]
+        if dtype:
+            args += ["-d",dtype]
+        if not usb:
+            args += ["-n","standby"]
+        args += [str(device)]
     elif action=="nvme-read" and re.fullmatch(r"nvme[0-9]+n[0-9]+",target):
         args = ["/usr/sbin/nvme","smart-log",str(device)]
     else:
         raise ValueError("Diagnose nicht freigegeben")
     result = subprocess.run(args,env=ENV,capture_output=True,text=True,timeout=25)
-    return {"ok":result.returncode==0,"message":("Exitcode: "+str(result.returncode)+"\n"+result.stdout+"\n"+result.stderr)[-16000:]}
+    response = {"ok":result.returncode==0,"message":("Exitcode: "+str(result.returncode)+"\n"+result.stdout+"\n"+result.stderr)[-16000:]}
+    if action=="smart-read":
+        try:
+            data = json.loads(result.stdout)
+            if isinstance(data,dict):
+                response["smart"] = {key:data[key] for key in ("model_name","serial_number","firmware_version","device","smart_status","temperature","power_on_time","nvme_smart_health_information_log","ata_smart_attributes") if key in data}
+                # SMART failure flags describe the drive, not necessarily a failed query.
+                response["ok"] = not bool(result.returncode & 7) and bool(response["smart"])
+                response["transport"] = dtype or "auto"
+        except (ValueError,TypeError):
+            pass
+    return response
 
 def execute(action,target):
     if action in ("smart-read","nvme-read"):

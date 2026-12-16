@@ -347,12 +347,44 @@ def system_checks():
         checks.append((path,"Vorhanden" if os.access(path,os.X_OK) else "Fehlt"))
     return checks
 
+def hardware_disk_inventory():
+    result = read_command(["/usr/bin/lsblk","-J","-b","-d","-o","NAME,TYPE,SIZE,TRAN,MODEL,SERIAL"])
+    if not result or result.returncode:
+        return []
+    try:
+        return [row for row in json.loads(result.stdout)["blockdevices"] if row.get("type")=="disk"]
+    except (ValueError,TypeError,KeyError):
+        return []
+
+def smart_result_html(result):
+    data = result.get("smart") or {}
+    status = data.get("smart_status",{}).get("passed")
+    health = "Bestanden" if status is True else "WARNUNG – SMART nicht bestanden" if status is False else "Nicht verfügbar"
+    rows = [("SMART-Gesamtstatus",health),("Diagnoseverfahren",result.get("transport","auto"))]
+    for key,label in (("model_name","Modell"),("serial_number","Seriennummer"),("firmware_version","Firmware")):
+        if key in data:
+            rows.append((label,data[key]))
+    nvme = data.get("nvme_smart_health_information_log") or {}
+    temp = data.get("temperature",{}).get("current",nvme.get("temperature"))
+    hours = data.get("power_on_time",{}).get("hours",nvme.get("power_on_hours"))
+    for label,value,unit in (("Temperatur",temp," °C"),("Betriebsstunden",hours," h"),("NVMe-Verbrauch",nvme.get("percentage_used")," %"),("NVMe-Medienfehler",nvme.get("media_errors"),""),("NVMe-kritische Warnung",nvme.get("critical_warning"),"")):
+        if value is not None:
+            rows.append((label,str(value)+unit))
+    labels = {5:"Neu zugewiesene Sektoren",197:"Schwebende Sektoren",198:"Nicht korrigierbare Sektoren"}
+    for attr in data.get("ata_smart_attributes",{}).get("table",[]):
+        if attr.get("id") in labels:
+            rows.append((labels[attr["id"]],attr.get("raw",{}).get("string","Unbekannt")))
+    return table(rows)+"<details><summary>Technische Diagnoseausgabe</summary><pre>"+esc(result.get("message",""))+"</pre></details>"
+
 def hardware_page(user,token):
     content = "<h1>Hardwarediagnose</h1><section><h2>ServiceBox – Hardware</h2>"+table(os_details())+"</section>"
     for title,command in (("CPU",["/usr/bin/lscpu"]),("Arbeitsspeicher",["/usr/bin/free","-h"]),("Temperaturen",["/usr/bin/sensors"])):
         result = read_command(command)
         content += "<section><h2>"+title+"</h2><pre>"+esc(result.stdout[:16000] if result and result.returncode==0 else "Nicht verfügbar; Werkzeug oder Sensor fehlt.")+"</pre></section>"
     disks = block_devices()
+    inventory = hardware_disk_inventory()
+    if inventory:
+        content += "<section><h2>Datenträger und USB-Anschlüsse</h2>"+table([("Gerät","Anschluss","Modell","Seriennummer","Kapazität")]+[(r.get("name",""),r.get("tran") or "Unbekannt",r.get("model") or "Unbekannt",r.get("serial") or "Unbekannt",str(round(int(r.get("size") or 0)/1024**3,2))+" GiB") for r in inventory])+"<p>USB-Geräte werden beim Seitenaufruf neu erkannt. SMART über USB hängt vom Bridge-Chipsatz ab.</p></section>"
     content += "<section><h2>Lokale Datenträger</h2><p>Nur ServiceBox-Datenträger, nicht die PXE-Clients. SMART-Abfragen starten keine Selbsttests.</p>"
     if disks is not None:
         content += table([("Gerät","Typ","Größe","Dateisystem","Mountpoint")]+disks)
@@ -1565,7 +1597,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Nicht freigegeben")
                     result = helper_request(action,target)
                     audit(user["username"],action,target)
-                    self.respond(200 if result.get("ok") else 400,page("Hardwarediagnose","<section><h2>Diagnoseergebnis</h2><pre>"+esc(result.get("message",""))+"</pre></section>"+hardware_page(user,token),user,token_hash(token)))
+                    self.respond(200 if result.get("ok") else 400,page("Hardwarediagnose","<section><h2>Diagnoseergebnis – "+esc(target)+"</h2>"+(smart_result_html(result) if action=="smart-read" else "<pre>"+esc(result.get("message",""))+"</pre>")+"</section>"+hardware_page(user,token),user,token_hash(token)))
                     return
                 elif self.path=="/modules":
                     set_module(value("module"),int(value("enabled")),user["username"])

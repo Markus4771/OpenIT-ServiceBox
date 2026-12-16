@@ -124,3 +124,5 @@ done
 rm -rf "$work"
 ```
 Auf ARM64 muss gegebenenfalls das AMD64-Paket separat aus den offiziellen Debian-Quellen bezogen werden. Die Bootdateien sind für x86-64-Clients. Im PXE-Menü der Weboberfläche Memtest aktivieren. Kein automatischer lokaler GRUB-Eingriff. SMART/NVMe und Sensoren benötigen ggf. lokal installierte Pakete smartmontools, nvme-cli und lm-sensors; echte Hardware- und PXE-Tests offen.
+
+USB-Datenträgerdiagnose: Hardwareseite neu laden, als Admin SMART lesen. smartmontools muss lokal installiert sein; USB-Bridge muss Diagnosebefehle unterstützen. USB-Abfragen können Geräte aufwecken. Keine Selbsttests oder Schreibbefehle.

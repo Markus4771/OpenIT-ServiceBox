@@ -1,4 +1,7 @@
 # Changelog
+## 0.2.16.1-dev
+- USB-Datenträgerinventar mit Anschluss, Modell und Seriennummer; SMART-Transporterkennung über scan-open mit enger Typ-Allowlist; strukturierte SMART/NVMe-Werte und Rohdetails. Physische Adaptertests offen. USB-Abfrage kann schlafende Geräte aufwecken.
+
 ## 0.2.16-dev
 - Hardwarediagnose: CPU, RAM, Sensoren, Datenträger und auf lokale Blockgeräte begrenzte SMART/NVMe-Lesebefehle über Helper. Keine Selbsttests oder Schreibbefehle.
 - Memtest86+ Menü für BIOS/UEFI und Aktivierungsschalter; Bootdateien manuell aus Debian-Paket extrahieren, keine GRUB-Änderung. Praxistest offen.

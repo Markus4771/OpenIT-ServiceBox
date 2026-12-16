@@ -146,3 +146,7 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 - [x] Hardwareseite, CPU/RAM/Sensoren, eingeschränkte SMART/NVMe-Lesebefehle, Memtest86+ PXE-Schalter und Menü implementiert.
 - [ ] Memtest-Dateien aus Debian-Paket vorbereiten und BIOS/UEFI testen; ARM64-Host und Secure Boot prüfen.
 - [ ] SMART/NVMe an echter Hardware, Hardwareberichte, automatische Paketextraktion über Web und weitere Inventarisierung.
+
+## 0.2.16.1-dev
+- [x] USB-SATA/NVMe SMART-Transporterkennung und strukturierte Ergebnisse.
+- [ ] Physische USB-Adapter testen, automatische Memtest-Bereitstellung, Hardware-Dashboard, Diagnosebericht-PDF.

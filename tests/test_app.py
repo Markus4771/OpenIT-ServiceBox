@@ -327,6 +327,23 @@ if __name__ == "__main__":
     unittest.main()
 
 class HelperTests(unittest.TestCase):
+    def test_smart_usb_type_selection(self):
+        import helper
+        import subprocess
+        from pathlib import Path
+        output = "/dev/sdb -d sntrealtek # USB NVMe\n/dev/sdc -d sat # USB SATA\n/dev/sdd -d megaraid,0 # unsupported\n"
+        with patch.object(helper.subprocess,"run",return_value=subprocess.CompletedProcess([],0,output,"")):
+            self.assertEqual(helper.smart_detect_type(Path("/dev/sdb")),"sntrealtek")
+            self.assertEqual(helper.smart_detect_type(Path("/dev/sdc")),"sat")
+            self.assertIsNone(helper.smart_detect_type(Path("/dev/sdd")))
+            self.assertIsNone(helper.smart_detect_type(Path("/dev/sda")))
+
+    def test_smart_status_unknown_and_failure(self):
+        self.assertIn("Nicht verfügbar",app.smart_result_html({}))
+        result = {"smart":{"smart_status":{"passed":False},"nvme_smart_health_information_log":{"media_errors":0}}}
+        self.assertIn("WARNUNG",app.smart_result_html(result))
+        self.assertIn("NVMe-Medienfehler",app.smart_result_html(result))
+
     def test_hardware_invalid_device(self):
         import helper
         for name in ("../../etc/passwd","sda1","dm-0","--help"):
