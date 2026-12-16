@@ -197,6 +197,25 @@ class AppTests(unittest.TestCase):
         (app.boot_root()/(prefix+"-filesystem.squashfs")).unlink()
         self.assertFalse(app.rescue_installed("gparted"))
 
+    def test_rescue_menu_categories_and_gui(self):
+        app.boot_root().mkdir()
+        for kind in ("clonezilla","gparted","systemrescue"):
+            prefix = kind+"-0123456789abcdef"
+            suffixes = ("-vmlinuz","-initrd.img")
+            suffixes += ("-airootfs.sfs","-airootfs.sha512") if kind=="systemrescue" else ("-filesystem.squashfs",)
+            for suffix in suffixes:
+                (app.boot_root()/(prefix+suffix)).write_bytes(b"test")
+            with app.db() as c:
+                c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,1)",(kind,prefix+"-vmlinuz",prefix+"-initrd.img","quiet"))
+        menu = app.boot_menu()
+        self.assertIn("item --gap -- --- Backup und Wiederherstellung ---",menu)
+        self.assertIn("item --gap -- --- Partitionierung ---",menu)
+        self.assertIn("item --gap -- --- Rettung und Diagnose ---",menu)
+        self.assertIn("item gui3 systemrescue (grafisch)",menu)
+        self.assertIn("kernel systemrescue-0123456789abcdef-vmlinuz quiet dostartx || exit",menu)
+        self.assertIn("kernel systemrescue-0123456789abcdef-vmlinuz quiet || exit",menu)
+        self.assertIn("8 GiB",app.rescue_download_panel({"role":"admin"},"test"))
+
     def test_upload_and_checksum(self):
         import io
         import hashlib
@@ -342,7 +361,7 @@ class HelperTests(unittest.TestCase):
     def test_rescue_catalog(self):
         self.assertIn("Clonezilla Live",app.rescue_catalog())
         self.assertIn("BIOS/UEFI praktisch bestätigt",app.rescue_catalog())
-        self.assertIn("Import implementiert, Boot-Test offen",app.rescue_catalog())
+        self.assertIn("PXE-Konsole mit 8 GiB praktisch bestätigt",app.rescue_catalog())
 
     def test_clonezilla_requires_hash(self):
         with patch.object(app,"validate_boot_network") as validate:

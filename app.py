@@ -808,14 +808,32 @@ def boot_menu():
             continue
         entries.append(row)
     lines = ["#!ipxe","menu OpenIT-ServiceBox","item exit Boot verlassen"]
-    for row in entries:
-        lines.append("item entry"+str(row["id"])+" "+row["title"])
+    categories = (
+        ("Backup und Wiederherstellung","clonezilla-"),
+        ("Partitionierung","gparted-"),
+        ("Rettung und Diagnose","systemrescue-"),
+        ("Weitere Bootprofile",None),
+    )
+    for label,prefix in categories:
+        group = [row for row in entries if (row["kernel"].startswith(prefix) if prefix else not row["kernel"].startswith(("clonezilla-","gparted-","systemrescue-")))]
+        if not group:
+            continue
+        lines.append("item --gap -- --- "+label+" ---")
+        for row in group:
+            lines.append("item entry"+str(row["id"])+" "+row["title"])
+            if row["kernel"].startswith("systemrescue-"):
+                lines.append("item gui"+str(row["id"])+" "+row["title"]+" (grafisch)")
     lines += ["choose --default exit --timeout 15000 selected || exit","goto ${selected}",":exit","exit"]
     for row in entries:
         lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" || exit"]
         if row["initrd"]:
             lines.append("initrd "+row["initrd"]+" || exit")
         lines += ["boot || exit","exit"]
+        if row["kernel"].startswith("systemrescue-"):
+            lines += [":gui"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" dostartx || exit"]
+            if row["initrd"]:
+                lines.append("initrd "+row["initrd"]+" || exit")
+            lines += ["boot || exit","exit"]
     return "\n".join(lines)+"\n"
 
 def boot_library():
@@ -881,6 +899,7 @@ RESCUE_CATALOG = (
 
 # Version-pinned vendor downloads; hashes obtained from official checksum files.
 RESCUE_DOWNLOADS = {
+    "clonezilla": ("Clonezilla Live", "3.3.5-7", "clonezilla-live-3.3.5-7-amd64.iso", "https://downloads.sourceforge.net/project/clonezilla/clonezilla_live_stable/3.3.5-7/clonezilla-live-3.3.5-7-amd64.iso", "4e45d76586bfdfa41490141d5f416cfe8d84b9f655a572acd40001b24f123573"),
     "gparted": ("GParted Live", "1.8.1-6", "gparted-live-1.8.1-6-amd64.iso", "https://downloads.sourceforge.net/project/gparted/gparted-live-stable/1.8.1-6/gparted-live-1.8.1-6-amd64.iso", "d789c38779f0d6f7026c12f44c2c52a04f66e28a1aea7d51f3045ad1bbf28411"),
     "systemrescue": ("SystemRescue", "13.03", "systemrescue-13.03-amd64.iso", "https://fastly-cdn.system-rescue.org/releases/13.03/systemrescue-13.03-amd64.iso", "b71b98ba6b92145524cb1a72206b9888a59861ad6fb05d127faf618ca0136891"),
 }
@@ -1010,6 +1029,8 @@ def rescue_download_panel(user,token,fragment=False):
         profiles = rescue_profiles(kind)
         available = RESCUE_DOWNLOADS.get(kind)
         content += '<div class="pxe-service"><div><h3>'+esc(title)+'</h3>'
+        ram = {"clonezilla":"4 GiB","gparted":"4 GiB","systemrescue":"8 GiB (HTTP-PXE im Praxistest)"}[kind]
+        content += "<p>Empfohlener Client-RAM: "+esc(ram)+"</p>"
         if profiles:
             content += "<p>Installierte Bootprofile: "+str(len(profiles))+"</p>"
         for row in profiles:
@@ -1069,7 +1090,7 @@ setInterval(refreshRescue, 3000);
 def rescue_catalog(user=None,token=''):
     content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue: ArchISO-Import mit SHA256/SHA512. Automatische Installation für ausgewählte feste Versionen verfügbar; manueller Import als Expertenmodus.</p>"
     for name,url,task,files in RESCUE_CATALOG:
-        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: '+esc({"Clonezilla Live":"BIOS/UEFI praktisch bestätigt","GParted Live":"Import implementiert, Boot-Test offen","SystemRescue":"Import implementiert, Boot-Test offen"}.get(name,"Integration offen"))+'</p>'
+        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: '+esc({"Clonezilla Live":"BIOS/UEFI praktisch bestätigt","GParted Live":"Installation und PXE praktisch bestätigt","SystemRescue":"PXE-Konsole mit 8 GiB praktisch bestätigt"}.get(name,"Integration offen"))+'</p>'
     if user and user["role"]=="admin":
         options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in boot_library() if typ=="ISO-Archiv")
         content += '<h3>Clonezilla Live importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="clonezilla-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>Clonezilla importieren</button></form>'

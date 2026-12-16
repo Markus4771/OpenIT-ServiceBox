@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.14-dev
+- Clonezilla 3.3.5-7 AMD64 als automatischer Download; SHA256 gemäß https://clonezilla.org/downloads/stable/checksums.php.
+- Kategorisierte iPXE-Einträge, zusätzliche SystemRescue-Grafikoption mit dostartx, RAM-Empfehlungen.
+- SystemRescue-Konsole mit 8 GiB im Praxistest bestätigt; neue Menüfunktion und Clonezilla-Neudownload praktisch offen. Keine vollständige Dateilöschung oder Memtest-Integration in dieser Version.
+
 ## 0.2.13-dev
 - Rettungssystemverwaltung mit Live-Status (3 Sekunden), Fortschrittsbalken, deutschen Meldungen und Erkennung vorhandener vollständiger Bootprofile.
 - Direkte Aktivierung/Deaktivierung, Schutz vor doppelter Kataloginstallation und explizite Entfernung inaktiver Profile ohne Dateilöschung. Expertenimport eingeklappt.

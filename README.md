@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.13-dev: Rettungssystemverwaltung mit Live-Status, deutschen Meldungen, Erkennung installierter Profile und direkter Aktivierung. GParted Installation und Netzwerkboot vom Nutzer bestätigt. SystemRescue Praxistest offen.
+0.2.14-dev: Automatischer Clonezilla-Download mit Hersteller-SHA256, gruppiertes iPXE-Menü, SystemRescue-Grafikoption und RAM-Hinweise. SystemRescue-Konsole mit 8 GiB bestätigt. Neue Menüoption und Clonezilla-Download praktisch offen.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:

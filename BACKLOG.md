@@ -129,3 +129,9 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 - [x] GParted automatische Installation und PXE-Boot vom Nutzer bestätigt; neuer Download gegenüber Wiederverwendung einer ISO nicht separat belegt.
 - [x] Live-Status, deutsche Meldungen, Installationsschutz, direkte Profilsteuerung und Expertenmodus implementiert.
 - [ ] SystemRescue Praxistest; Clonezilla-Downloadquelle verifizieren; vollständige Deinstallation inklusive sicherer Dateibereinigung und Neuimport vorhandener Bootdateien; Versionsauswahl.
+
+## 0.2.14-dev
+- [x] SystemRescue 13.03 startet nach RAM-Erhöhung auf 8 GiB bis zur Konsole (Nutzer bestätigt).
+- [x] Clonezilla 3.3.5-7 als fester Download mit offizieller SHA256, RAM-Hinweise, Menügruppen und optionaler GUI-Start implementiert.
+- [ ] Neue Menügruppen, SystemRescue-GUI und Clonezilla-Neudownload praktisch testen.
+- [ ] Vollständige sichere Dateibereinigung und Neuimport; Memtest86+ separat evaluieren; dynamische Versionsauswahl und Signaturprüfung.
