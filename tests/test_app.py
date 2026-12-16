@@ -240,6 +240,27 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.rescue_installed("gparted"))
         self.assertEqual(len(app.boot_entries()),1)
 
+    def test_memtest_menu(self):
+        app.boot_root().mkdir()
+        with self.assertRaises(ValueError):
+            app.set_memtest(1,"admin")
+        for name in app.MEMTEST_FILES:
+            (app.boot_root()/name).write_bytes(b"test")
+        app.set_memtest(1,"admin")
+        menu = app.boot_menu()
+        self.assertIn("Hardwarediagnose",menu)
+        self.assertIn("chain memtest86plus-x64.efi",menu)
+        self.assertIn("kernel memtest86plus-x64.bin",menu)
+        with self.assertRaises(ValueError):
+            app.delete_boot_file(app.MEMTEST_FILES[0],"admin")
+        app.set_memtest(0,"admin")
+        self.assertNotIn("item memtest",app.boot_menu())
+
+    def test_hardware_page(self):
+        with patch.object(app,"read_command",return_value=None), patch.object(app,"block_devices",return_value=[("sda","disk","10 GiB","","")]):
+            self.assertIn("SMART lesen",app.hardware_page({"role":"admin"},"test"))
+            self.assertNotIn("SMART lesen",app.hardware_page({"role":"technician"},"test"))
+
     def test_upload_and_checksum(self):
         import io
         import hashlib
@@ -306,6 +327,12 @@ if __name__ == "__main__":
     unittest.main()
 
 class HelperTests(unittest.TestCase):
+    def test_hardware_invalid_device(self):
+        import helper
+        for name in ("../../etc/passwd","sda1","dm-0","--help"):
+            with self.assertRaises(ValueError):
+                helper.hardware_health("smart-read",name)
+
     def test_allowlist(self):
         import helper
         self.assertIn('nmap',helper.command('install','nmap'))

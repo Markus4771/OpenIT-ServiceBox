@@ -347,6 +347,27 @@ def system_checks():
         checks.append((path,"Vorhanden" if os.access(path,os.X_OK) else "Fehlt"))
     return checks
 
+def hardware_page(user,token):
+    content = "<h1>Hardwarediagnose</h1><section><h2>ServiceBox – Hardware</h2>"+table(os_details())+"</section>"
+    for title,command in (("CPU",["/usr/bin/lscpu"]),("Arbeitsspeicher",["/usr/bin/free","-h"]),("Temperaturen",["/usr/bin/sensors"])):
+        result = read_command(command)
+        content += "<section><h2>"+title+"</h2><pre>"+esc(result.stdout[:16000] if result and result.returncode==0 else "Nicht verfügbar; Werkzeug oder Sensor fehlt.")+"</pre></section>"
+    disks = block_devices()
+    content += "<section><h2>Lokale Datenträger</h2><p>Nur ServiceBox-Datenträger, nicht die PXE-Clients. SMART-Abfragen starten keine Selbsttests.</p>"
+    if disks is not None:
+        content += table([("Gerät","Typ","Größe","Dateisystem","Mountpoint")]+disks)
+        if user["role"]=="admin":
+            for name,kind,*_ in disks:
+                if kind!="disk" or not re.fullmatch(r"(?:sd[a-z]+|hd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)",name):
+                    continue
+                actions = [("smart-read","SMART lesen")]
+                if re.fullmatch(r"nvme[0-9]+n[0-9]+",name):
+                    actions.append(("nvme-read","NVMe-Gesundheit lesen"))
+                for action,label in actions:
+                    content += '<form method="post" action="/hardware">'+hidden_csrf(token)+'<input type="hidden" name="target" value="'+esc(name)+'"><button name="action" value="'+action+'">'+esc(name+" – "+label)+'</button></form>'
+    content += "</section><section><h2>Kundenhardware per PXE</h2><p>Memtest86+ prüft den Arbeitsspeicher des gestarteten Clients. SystemRescue bietet weitere lokale Diagnosewerkzeuge.</p><a href='/pxe'>PXE-Bootverwaltung</a></section>"
+    return content
+
 def system_page(user, token=""):
     cpu = cpu_usage()
     disks = block_devices()
@@ -439,7 +460,7 @@ def boot_checksum(name):
             return hashlib.file_digest(stream,"sha256").hexdigest()
 
 def delete_boot_file(name,actor):
-    if not valid_boot_name(name):
+    if not valid_boot_name(name) or (name in MEMTEST_FILES and memtest_enabled()):
         raise ValueError("Datei geschuetzt oder ungueltig")
     with UPLOAD_LOCK:
         with db() as c:
@@ -813,6 +834,39 @@ def set_boot_menu_timeout(seconds,actor):
         c.execute("INSERT INTO settings(key,value) VALUES ('pxe_menu_timeout',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(seconds),))
     audit(actor,"PXE-Menü Wartezeit geändert",str(seconds))
 
+MEMTEST_FILES = ("memtest86plus-x64.bin","memtest86plus-x64.efi")
+
+def memtest_available():
+    available = []
+    for name in MEMTEST_FILES:
+        try:
+            boot_file(name)
+            available.append(name)
+        except (ValueError,OSError):
+            pass
+    return available
+
+def memtest_enabled():
+    with db() as c:
+        row = c.execute("SELECT value FROM settings WHERE key='memtest_enabled'").fetchone()
+    return bool(row and row[0]=="1")
+
+def set_memtest(enabled,actor):
+    if enabled not in (0,1) or (enabled and not memtest_available()):
+        raise ValueError("Memtest-Bootdateien fehlen oder Status ungültig")
+    with db() as c:
+        c.execute("INSERT INTO settings(key,value) VALUES ('memtest_enabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(enabled),))
+    audit(actor,"Memtest PXE-Status geändert",str(enabled))
+
+def memtest_panel(user,token):
+    files = memtest_available()
+    content = "<section><h2>Hardwarediagnose – Memtest86+</h2><p>"+esc(", ".join(files) or "Keine Bootdateien vorhanden")+"</p><p>AMD64-Clients; BIOS/UEFI je nach vorhandener Datei. Secure Boot und Praxistest offen.</p><p>PXE: "+("aktiv" if memtest_enabled() else "inaktiv")+"</p>"
+    if user["role"]=="admin":
+        if files or memtest_enabled():
+            content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="memtest-toggle"><button name="enabled" value="'+str(int(not memtest_enabled()))+'">'+("Deaktivieren" if memtest_enabled() else "Aktivieren")+'</button></form>'
+        content += "<p>Bootdateien über das Debian-Paket vorbereiten: siehe README. Keine automatische Änderung am lokalen GRUB.</p>"
+    return content+"</section>"
+
 def boot_menu():
     entries = []
     for row in boot_entries():
@@ -845,6 +899,9 @@ def boot_menu():
             lines.append("item entry"+str(row["id"])+" "+rescue_catalog_version(row))
             if row["kernel"].startswith("systemrescue-"):
                 lines.append("item gui"+str(row["id"])+" "+rescue_catalog_version(row)+" (grafisch)")
+    memfiles = memtest_available() if memtest_enabled() else []
+    if memfiles:
+        lines += ["item --gap -- --- Hardwarediagnose ---","item memtest Memtest86+ (x86-64)"]
     lines += ["choose --default exit --timeout "+str(boot_menu_timeout()*1000)+" selected || exit","goto ${selected}",":exit","exit"]
     for row in entries:
         lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" || exit"]
@@ -856,6 +913,12 @@ def boot_menu():
             if row["initrd"]:
                 lines.append("initrd "+row["initrd"]+" || exit")
             lines += ["boot || exit","exit"]
+    if memfiles:
+        lines += [":memtest","iseq ${platform} efi && goto memtest_efi || goto memtest_bios",":memtest_efi"]
+        lines += ["chain memtest86plus-x64.efi || exit"] if MEMTEST_FILES[1] in memfiles else ["echo UEFI-Datei fehlt","sleep 3","exit"]
+        lines += [":memtest_bios"]
+        lines += ["kernel memtest86plus-x64.bin || exit","boot || exit"] if MEMTEST_FILES[0] in memfiles else ["echo BIOS-Datei fehlt","sleep 3","exit"]
+        lines += ["exit"]
     return "\n".join(lines)+"\n"
 
 def boot_library():
@@ -1252,6 +1315,7 @@ def pxe_page(user,token):
     content = "<h1>PXE-Boot</h1><section><h2>Sicherheit</h2><p>"+esc(pxe_precheck(rows,roles,route_info()))+"</p><p>DHCP/TFTP nur nach lokaler Freigabe starten. Separater HTTP-Bootdienst auf Port 8081. Netzwerkprüfung ist kein Beweis der physischen Isolation.</p></section>"
     content += pxe_controls(user,token)
     content += rescue_download_panel(user,token)
+    content += memtest_panel(user,token)
     content += "<details><summary>Expertenmodus – manueller ISO-Import</summary>"+rescue_catalog(user,token)+"</details>"
     content += "<section><h2>HTTP-Bootdienst</h2><p>Nur im tatsächlich isolierten Testnetz starten; kein automatischer Start. Beispiel mit statischer PXE-Adresse:</p><pre>sudo -u openit-servicebox python3 /opt/openit-servicebox/current/app.py serve-boot 192.168.77.1 --isolated-test-network</pre><p>iPXE: chain http://192.168.77.1:8081/menu.ipxe</p><p>Menü wird bei jedem Abruf aktuell erzeugt. Alle Bibliotheksdateien sind im freigegebenen Netz ohne Anmeldung abrufbar. Keine Kundendaten ablegen.</p></section>"
     content += "<section><h2>Lokale Boot- und ISO-Bibliothek</h2><p>Import per Serverkonsole in "+esc(boot_root())+". ISO-Dateien werden inventarisiert, nicht automatisch bootfähig gemacht.</p>"+table([("Datei","MiB","Typ")]+files)+"</section>"
@@ -1326,7 +1390,7 @@ button{background:#225899;color:white;cursor:pointer}label{display:block;margin:
 def page(title, content, user=None, csrf=""):
     nav = "<nav><strong>OpenIT-ServiceBox</strong>"
     if user:
-        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a><a href="/software">Software</a><a href="/pxe">PXE-Boot</a>'
+        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a><a href="/hardware">Hardwarediagnose</a><a href="/software">Software</a><a href="/pxe">PXE-Boot</a>'
         if user["role"]=="admin":
             nav += '<a href="/users">Benutzer</a><a href="/logs">Aktivitätsprotokoll</a>'
         nav += '<span>'+esc(user["username"])+'</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><button>Abmelden</button></form>'
@@ -1419,6 +1483,8 @@ class Handler(BaseHTTPRequestHandler):
             content = software_page(user,token)
         elif path=="/pxe":
             content = pxe_page(user,token)
+        elif path=="/hardware":
+            content = hardware_page(user,token)
         elif path=="/system":
             content = system_page(user,token)
         elif path=="/network":
@@ -1486,14 +1552,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             token = new_session(username)
             self.redirect("/",(("Set-Cookie","osb_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800"),("Set-Cookie","osb_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")))
-        elif self.path in ("/modules","/users","/network","/software","/service-action","/pxe"):
+        elif self.path in ("/modules","/users","/network","/software","/service-action","/pxe","/hardware"):
             token = self.cookie("osb_session")
             user = session_user(token)
             if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),value("csrf")):
                 self.respond(403,b"Forbidden","text/plain")
                 return
             try:
-                if self.path=="/modules":
+                if self.path=="/hardware":
+                    action,target = value("action"),value("target")
+                    if action not in ("smart-read","nvme-read"):
+                        raise ValueError("Nicht freigegeben")
+                    result = helper_request(action,target)
+                    audit(user["username"],action,target)
+                    self.respond(200 if result.get("ok") else 400,page("Hardwarediagnose","<section><h2>Diagnoseergebnis</h2><pre>"+esc(result.get("message",""))+"</pre></section>"+hardware_page(user,token),user,token_hash(token)))
+                    return
+                elif self.path=="/modules":
                     set_module(value("module"),int(value("enabled")),user["username"])
                 elif self.path in ("/software","/service-action"):
                     action = "install" if self.path=="/software" else value("action")
@@ -1570,6 +1644,8 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     elif value("operation")=="delete-file" and value("confirm")=="yes":
                         delete_boot_file(value("name"),user["username"])
+                    elif value("operation")=="memtest-toggle":
+                        set_memtest(int(value("enabled")),user["username"])
                     elif value("operation")=="rescue-timeout":
                         set_boot_menu_timeout(int(value("seconds")),user["username"])
                     elif value("operation")=="rescue-uninstall" and value("confirm")=="yes":

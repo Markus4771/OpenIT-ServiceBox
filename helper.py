@@ -271,7 +271,33 @@ def command(action,target):
         return ["/usr/bin/journalctl","--no-pager","-q","-n","50","-o","short-iso","-u",target]
     raise ValueError("Nicht freigegeben")
 
+def hardware_health(action,target):
+    # No partitions, device-mapper, arbitrary paths or user-supplied options.
+    if not re.fullmatch(r"(?:sd[a-z]+|hd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)",target):
+        raise ValueError("Datenträger nicht freigegeben")
+    sysdev = Path("/sys/class/block")/target
+    device = Path("/dev")/target
+    if not sysdev.exists() or (sysdev/"partition").exists() or device.is_symlink() or not stat.S_ISBLK(device.stat().st_mode):
+        raise ValueError("Kein erkannter lokaler Datenträger")
+    if action=="smart-read":
+        args = ["/usr/sbin/smartctl","-n","standby","-H","-A",str(device)]
+    elif action=="nvme-read" and re.fullmatch(r"nvme[0-9]+n[0-9]+",target):
+        args = ["/usr/sbin/nvme","smart-log",str(device)]
+    else:
+        raise ValueError("Diagnose nicht freigegeben")
+    result = subprocess.run(args,env=ENV,capture_output=True,text=True,timeout=25)
+    return {"ok":result.returncode==0,"message":("Exitcode: "+str(result.returncode)+"\n"+result.stdout+"\n"+result.stderr)[-16000:]}
+
 def execute(action,target):
+    if action in ("smart-read","nvme-read"):
+        if not LOCK.acquire(blocking=False):
+            return {"ok":False,"message":"Eine andere Aktion läuft bereits."}
+        try:
+            return hardware_health(action,target)
+        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+            return {"ok":False,"message":error_detail(exc)}
+        finally:
+            LOCK.release()
     if action in ("stage-config","config-view"):
         if action=="config-view" and target!="openit-pxe.service":
             raise ValueError("Nicht freigegeben")

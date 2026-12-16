@@ -141,3 +141,8 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 - [x] Katalogversionsnamen, Menüwartezeit, Speicherübersicht und explizite Deinstallation inaktiver Rettungsprofile implementiert.
 - [ ] Deinstallation und Neuinstallation praktisch testen; verwaiste Dateien aus älteren Profilentfernungen separat inventarisieren; Crash-Recovery für Löschtransaktionen.
 - [ ] Memtest86+, dynamische Versionserkennung und LINBO-Evaluation.
+
+## 0.2.16-dev
+- [x] Hardwareseite, CPU/RAM/Sensoren, eingeschränkte SMART/NVMe-Lesebefehle, Memtest86+ PXE-Schalter und Menü implementiert.
+- [ ] Memtest-Dateien aus Debian-Paket vorbereiten und BIOS/UEFI testen; ARM64-Host und Secure Boot prüfen.
+- [ ] SMART/NVMe an echter Hardware, Hardwareberichte, automatische Paketextraktion über Web und weitere Inventarisierung.

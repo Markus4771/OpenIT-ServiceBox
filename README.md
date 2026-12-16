@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.15-dev: Versionsnamen im PXE-Menü, konfigurierbare Wartezeit, Speicherübersicht und bestätigte Deinstallation inaktiver Rettungsprofile mit Schutz referenzierter Dateien. Menügruppen praktisch bestätigt; neue Deinstallation praktisch offen.
+0.2.16-dev: Hardwarediagnose mit CPU/RAM/Sensoren, begrenzten SMART/NVMe-Lesebefehlen und Memtest86+ PXE-Profil. Praxistest offen.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:
@@ -109,3 +109,18 @@ Im PXE-Webinterface kann ein strukturierter Entwurf gespeichert und per dnsmasq 
 
 ## 0.2.9-dev: Clonezilla-ISO-Import
 Original-AMD64-ISO von https://clonezilla.org/downloads.php herunterladen und SHA256 anhand der Herstellerangaben prüfen. ISO in der Dateiverwaltung hochladen. Im Rettungskatalog ISO, SHA256 und statische PXE-IP eingeben. xorriso extrahiert drei feste Dateien ohne Root-Mount; Profil wird inaktiv angelegt. Nach Prüfung aktivieren. Der Client braucht ausreichend RAM (4 GiB empfohlen) und DHCP-Zugang zum HTTP-Bootserver. Keine unbeaufsichtigte Sicherung oder Wiederherstellung. Bestehenden HTTP-Bootserver nach Update bei gestoppten Testclients neu starten und danach PXE-Status prüfen. Offline-Boot nach Import vorgesehen, realer Test offen. Automatischer Download, Fortschrittsanzeige, SystemRescue und GParted noch offen. Quelle Bootparameter: https://clonezilla.org/livepxe.php und https://clonezilla.org/clonezilla-live/boot-parameters/live-boot-contents.php.
+
+## Memtest86+ und Hardwarediagnose
+Auf Debian 13 die x86-Bootdateien aus dem vertrauenswürdigen APT-Paket extrahieren, ohne das Paket zu installieren oder GRUB zu ändern:
+```bash
+work=$(mktemp -d)
+(cd "$work" && apt download memtest86+:amd64 && dpkg-deb -x ./memtest86+_*.deb extracted)
+for pair in 'memtest86+x64.bin:memtest86plus-x64.bin' 'memtest86+x64.efi:memtest86plus-x64.efi'; do
+    src="$work/extracted/boot/${pair%:*}"
+    if [ -f "$src" ]; then
+        sudo -u openit-servicebox cp --no-clobber "$src" "/var/lib/openit-servicebox/boot-library/${pair#*:}"
+    fi
+done
+rm -rf "$work"
+```
+Auf ARM64 muss gegebenenfalls das AMD64-Paket separat aus den offiziellen Debian-Quellen bezogen werden. Die Bootdateien sind für x86-64-Clients. Im PXE-Menü der Weboberfläche Memtest aktivieren. Kein automatischer lokaler GRUB-Eingriff. SMART/NVMe und Sensoren benötigen ggf. lokal installierte Pakete smartmontools, nvme-cli und lm-sensors; echte Hardware- und PXE-Tests offen.

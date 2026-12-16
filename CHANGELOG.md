@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.16-dev
+- Hardwarediagnose: CPU, RAM, Sensoren, Datenträger und auf lokale Blockgeräte begrenzte SMART/NVMe-Lesebefehle über Helper. Keine Selbsttests oder Schreibbefehle.
+- Memtest86+ Menü für BIOS/UEFI und Aktivierungsschalter; Bootdateien manuell aus Debian-Paket extrahieren, keine GRUB-Änderung. Praxistest offen.
+
 ## 0.2.15-dev
 - Lesbare Katalogversionsnamen (Zuordnung über Digest), Client-Menüwartezeit 5–120 Sekunden, Speicherübersicht je Profil.
 - Explizite Deinstallation inaktiver verwalteter Profile, referenzierte Dateien bleiben geschützt; bekannte ISO optional nach SHA256-Prüfung. Keine globale automatische Löschung. Praxistest und Crash-Recovery offen.
