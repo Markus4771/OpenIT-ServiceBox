@@ -114,3 +114,8 @@ LINBO ergänzt Clonezilla, ersetzt es nicht. Alle Aufgaben sind offen. Zielversi
 | OSB-091 | Offen | Hoch | Deployment | Proxmox-Praxistests mit entbehrlichen Testdatenträgern, anschließend ARM64-Host-Test und Regressionstests für bestehende Clonezilla/GParted-Bootprofile |
 
 Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite Freigabe. Kein zweiter DHCP-Server im Produktivnetz. Zugangsdaten und kundenspezifische Geheimnisse nicht in Git speichern.
+
+## 0.2.11-dev
+- [x] SystemRescue AMD64 ISO-Import, SHA256/SHA512, begrenzte HTTP-Aliase, inaktives Bootprofil und Regressionstest implementiert.
+- [ ] SystemRescue BIOS/UEFI mit DHCP und BOOTIF praktisch testen; optionale Microcode-Initrds prüfen.
+- [ ] Automatische Herstellerdownloads und Fortschritt; GParted-Praxistest weiterhin offen.

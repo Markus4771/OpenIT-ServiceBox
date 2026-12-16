@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.11-dev
+- SystemRescue ISO-Import mit SHA256 und interner SHA512-Prüfung, festen ArchISO-HTTP-Aliasen, inaktivem Profil, DHCP/BOOTIF und nomdlvm. Separater Microcode nicht geladen; Praxistest offen.
+- Schutz referenzierter ArchISO-Dateien, Regressionstest mit simulierter Extraktion. Keine Änderung der DHCP-Konfiguration oder automatische Datenträgeraktion.
+
 ## 0.2.10-dev
 - Gemeinsamer Debian-Live-Import für Clonezilla und GParted; eigene Kernelparameter und inaktive Profile. GParted-Importtest ergänzt (Extraktion simuliert).
 - Clonezilla UEFI-Praxistest vom Nutzer bestätigt; GParted BIOS/UEFI noch offen.

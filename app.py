@@ -444,6 +444,8 @@ def delete_boot_file(name,actor):
             c.execute("BEGIN IMMEDIATE")
             if c.execute("SELECT 1 FROM boot_entries WHERE kernel=? OR initrd=? OR instr(args,?)>0",(name,name,name)).fetchone():
                 raise ValueError("Datei wird von einem Bootprofil verwendet")
+            if any(name in systemrescue_required(row["kernel"]) for row in c.execute("SELECT kernel FROM boot_entries")):
+                raise ValueError("Datei wird von einem SystemRescue-Bootprofil verwendet")
             boot_file(name).unlink()
     audit(actor,"Bootdatei geloescht",name)
 
@@ -502,7 +504,7 @@ class BootHTTPHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        name = path.removeprefix("/")
+        name = systemrescue_http_name(path) or path.removeprefix("/")
         try:
             if not valid_boot_name(name):
                 raise ValueError()
@@ -660,6 +662,8 @@ def toggle_boot_entry(entry,enabled,actor):
                 boot_file(row["initrd"])
             if row["kernel"].startswith(("clonezilla-","gparted-")):
                 boot_file(row["kernel"].removesuffix("-vmlinuz")+"-filesystem.squashfs")
+            for name in systemrescue_required(row["kernel"]):
+                boot_file(name)
         c.execute("UPDATE boot_entries SET enabled=? WHERE id=?",(enabled,entry))
     audit(actor,"Bootprofil geändert",str(entry))
 
@@ -720,6 +724,71 @@ def debian_live_import(kind,iso,expected,address,actor):
         UPLOAD_LOCK.release()
     audit(actor,title+" importiert",iso)
 
+def systemrescue_import(iso,expected,address,actor):
+    if not valid_boot_name(iso) or not iso.lower().endswith(".iso"):
+        raise ValueError("SystemRescue-ISO auswählen")
+    if not re.fullmatch(r"[a-fA-F0-9]{64}",expected):
+        raise ValueError("Offizielle SHA256-Prüfsumme erforderlich")
+    validate_boot_network(address)
+    address = str(ipaddress.IPv4Address(address))
+    digest = expected.lower()
+    prefix = "systemrescue-"+digest[:16]
+    names = [prefix+s for s in ("-vmlinuz","-initrd.img","-airootfs.sfs","-airootfs.sha512")]
+    paths = ("/sysresccd/boot/x86_64/vmlinuz","/sysresccd/boot/x86_64/sysresccd.img","/sysresccd/x86_64/airootfs.sfs","/sysresccd/x86_64/airootfs.sha512")
+    if not UPLOAD_LOCK.acquire(blocking=False):
+        raise ValueError("Dateiverarbeitung läuft bereits")
+    published = []
+    try:
+        source = boot_file(iso)
+        with source.open("rb") as stream:
+            if not hmac.compare_digest(hashlib.file_digest(stream,"sha256").hexdigest(),digest):
+                raise ValueError("SHA256 der ISO stimmt nicht überein")
+        if any((boot_root()/n).exists() or (boot_root()/n).is_symlink() for n in names):
+            raise ValueError("Bootdateien bereits vorhanden")
+        if shutil.disk_usage(boot_root()).free < source.stat().st_size*2+MIN_FREE:
+            raise ValueError("Zu wenig Speicherplatz für Extraktion")
+        with tempfile.TemporaryDirectory(prefix=".systemrescue-",dir=boot_root()) as tmp:
+            for path,name in zip(paths,names):
+                target = Path(tmp)/name
+                result = subprocess.run(["/usr/bin/xorriso","-osirrox","on","-indev",str(source),"-extract",path,str(target)],capture_output=True,text=True,timeout=600)
+                if result.returncode or target.is_symlink() or not target.is_file() or not target.stat().st_size:
+                    raise ValueError("ISO-Extraktion fehlgeschlagen: "+path+" "+result.stderr[-1000:])
+            checksum = Path(tmp)/names[3]
+            if checksum.stat().st_size>4096:
+                raise ValueError("Ungültige SHA512-Datei")
+            match = re.fullmatch(r"([a-fA-F0-9]{128})[ \t]+\*?airootfs\.sfs\s*",checksum.read_text(encoding="ascii"))
+            if not match:
+                raise ValueError("Ungültige SHA512-Datei")
+            with (Path(tmp)/names[2]).open("rb") as stream:
+                if stream.read(4)!=b"hsqs":
+                    raise ValueError("Kein SquashFS-Dateisystem erkannt")
+                stream.seek(0)
+                if not hmac.compare_digest(hashlib.file_digest(stream,"sha512").hexdigest(),match.group(1).lower()):
+                    raise ValueError("SHA512 des Live-Dateisystems stimmt nicht überein")
+            for name in names:
+                os.link(Path(tmp)/name,boot_root()/name)
+                published.append(boot_root()/name)
+            args = "archisobasedir="+prefix+" ip=dhcp BOOTIF=01-${net0/mac:hexhyp} archiso_http_srv=http://"+address+":8081/ checksum nomdlvm setkmap=de"
+            with db() as c:
+                c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,0)",("SystemRescue "+digest[:8],names[0],names[1],args))
+    except Exception:
+        for path in published:
+            path.unlink(missing_ok=True)
+        raise
+    finally:
+        UPLOAD_LOCK.release()
+    audit(actor,"SystemRescue importiert",iso)
+
+def systemrescue_http_name(path):
+    match = re.fullmatch(r"/(systemrescue-[0-9a-f]{16})/x86_64/(airootfs\.sfs|airootfs\.sha512)",path)
+    return match.group(1)+"-"+match.group(2) if match else None
+
+def systemrescue_required(kernel):
+    if re.fullmatch(r"systemrescue-[0-9a-f]{16}-vmlinuz",kernel):
+        prefix = kernel.removesuffix("-vmlinuz")
+        return (prefix+"-airootfs.sfs",prefix+"-airootfs.sha512")
+    return ()
+
 def boot_menu():
     entries = []
     for row in boot_entries():
@@ -731,6 +800,8 @@ def boot_menu():
                 boot_file(row["initrd"])
             if row["kernel"].startswith(("clonezilla-","gparted-")):
                 boot_file(row["kernel"].removesuffix("-vmlinuz")+"-filesystem.squashfs")
+            for name in systemrescue_required(row["kernel"]):
+                boot_file(name)
         except ValueError:
             continue
         entries.append(row)
@@ -807,13 +878,14 @@ RESCUE_CATALOG = (
 )
 
 def rescue_catalog(user=None,token=''):
-    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue und automatische Downloads noch offen.</p>"
+    content = "<section><h2>Rettungssystemkatalog</h2><p>Vorbereitung: Originaldateien und Herstellerprüfsummen beziehen. ISO-Upload allein macht ein System nicht bootfähig. Clonezilla und GParted: lokaler ISO-Import mit SHA256. SystemRescue: ArchISO-Import mit SHA256/SHA512. Automatische Downloads noch offen.</p>"
     for name,url,task,files in RESCUE_CATALOG:
-        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: '+esc({"Clonezilla Live":"BIOS/UEFI praktisch bestätigt","GParted Live":"Import implementiert, Boot-Test offen"}.get(name,"Integration offen"))+'</p>'
+        content += '<h3>'+esc(name)+'</h3><p>'+esc(task)+' · '+esc(files)+'</p><p><a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">Herstellerseite</a> · Status: '+esc({"Clonezilla Live":"BIOS/UEFI praktisch bestätigt","GParted Live":"Import implementiert, Boot-Test offen","SystemRescue":"Import implementiert, Boot-Test offen"}.get(name,"Integration offen"))+'</p>'
     if user and user["role"]=="admin":
         options = "".join('<option value="'+esc(name)+'">'+esc(name)+'</option>' for name,_,typ in boot_library() if typ=="ISO-Archiv")
         content += '<h3>Clonezilla Live importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="clonezilla-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>Clonezilla importieren</button></form>'
         content += '<h3>GParted Live importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="gparted-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>GParted importieren</button></form>'
+        content += '<h3>SystemRescue importieren (AMD64-Client)</h3><p>ISO über Dateiverwaltung hochladen, offizielle SHA256 separat prüfen. Import kann mehrere Minuten dauern. Profil zunächst inaktiv; keine automatische Datenträgeraktion.</p><form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="systemrescue-import"><label>ISO <select name="iso" required>'+options+'</select></label><label>SHA256 <input name="expected" required minlength="64" maxlength="64"></label><label>PXE-IP <input name="address" required></label><button>SystemRescue importieren</button></form>'
     return content+"</section>"
 
 def config_result(result):
@@ -1145,6 +1217,14 @@ class Handler(BaseHTTPRequestHandler):
                         except (ValueError,OSError,subprocess.SubprocessError) as exc:
                             result = {"ok":False,"message":str(exc)}
                         self.respond(200 if result["ok"] else 400,page("GParted",pxe_result("GParted Live","import",result)+pxe_page(user,token),user,token_hash(token)))
+                        return
+                    elif value("operation")=="systemrescue-import":
+                        try:
+                            systemrescue_import(value("iso"),value("expected"),value("address"),user["username"])
+                            result = {"ok":True,"message":"SystemRescue importiert; Bootprofil zunächst inaktiv. Unter Bootprofile aktivieren."}
+                        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+                            result = {"ok":False,"message":str(exc)}
+                        self.respond(200 if result["ok"] else 400,page("SystemRescue",pxe_result("SystemRescue","import",result)+pxe_page(user,token),user,token_hash(token)))
                         return
                     elif value("operation")=="add":
                         add_boot_entry(value("title"),value("kernel"),value("initrd"),value("args"),user["username"])

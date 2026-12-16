@@ -2,7 +2,7 @@
 Mobile und stationäre IT-Service- und Diagnoseplattform für Raspberry Pi 4/5 ARM64 und Debian 13 AMD64 (Proxmox oder Bare Metal).
 
 ## Stand
-0.2.10-dev: GParted Live ISO-Import mit SHA256 und dynamischer IP-Übergabe; Clonezilla BIOS/UEFI vom Nutzer bestätigt. GParted-Boot-Test offen. Nach Update HTTP-Bootdienst bei ausgeschalteten Clients separat neu starten.
+0.2.11-dev: SystemRescue-ISO-Import (SHA256 und interne SHA512-Prüfung), ArchISO-HTTP-Pfade; GParted und SystemRescue Praxistest offen. Clonezilla BIOS/UEFI bestätigt. HTTP-Bootdienst nach Update separat neu starten.
 
 ## Installation
 Nur auf einem dedizierten Testsystem mit Internetzugang:

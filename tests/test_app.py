@@ -134,6 +134,35 @@ class AppTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.delete_boot_file(row["kernel"].replace("-vmlinuz","-filesystem.squashfs"),"admin")
 
+    def test_systemrescue_import(self):
+        import hashlib
+        from types import SimpleNamespace
+        app.boot_root().mkdir()
+        iso = app.boot_root()/"systemrescue.iso"
+        iso.write_bytes(b"test iso")
+        digest = hashlib.sha256(b"test iso").hexdigest()
+        payload = b"hsqs-test"
+        def extract(command, **kwargs):
+            path = command[-2]
+            data = (hashlib.sha512(payload).hexdigest()+"  airootfs.sfs\n").encode() if path.endswith(".sha512") else payload
+            Path(command[-1]).write_bytes(data)
+            return SimpleNamespace(returncode=0,stderr="")
+        with patch.object(app,"validate_boot_network"), patch.object(app,"MIN_FREE",0), patch.object(app.subprocess,"run",side_effect=extract):
+            app.systemrescue_import(iso.name,digest,"192.168.77.1","admin")
+        row = app.boot_entries()[0]
+        prefix = "systemrescue-"+digest[:16]
+        self.assertEqual(row["enabled"],0)
+        self.assertIn("archisobasedir="+prefix,row["args"])
+        self.assertIn("BOOTIF=01-${net0/mac:hexhyp}",row["args"])
+        self.assertEqual(app.systemrescue_http_name("/"+prefix+"/x86_64/airootfs.sfs"),prefix+"-airootfs.sfs")
+        self.assertIsNone(app.systemrescue_http_name("/"+prefix+"/../airootfs.sfs"))
+        app.toggle_boot_entry(row["id"],1,"admin")
+        self.assertIn(row["kernel"],app.boot_menu())
+        with self.assertRaises(ValueError):
+            app.delete_boot_file(prefix+"-airootfs.sha512","admin")
+        (app.boot_root()/(prefix+"-airootfs.sfs")).unlink()
+        self.assertNotIn(row["kernel"],app.boot_menu())
+
     def test_upload_and_checksum(self):
         import io
         import hashlib
