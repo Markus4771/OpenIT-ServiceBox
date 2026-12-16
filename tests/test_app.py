@@ -307,7 +307,8 @@ class HelperTests(unittest.TestCase):
 
     def test_rescue_catalog(self):
         self.assertIn("Clonezilla Live",app.rescue_catalog())
-        self.assertIn("Integration offen",app.rescue_catalog())
+        self.assertIn("BIOS/UEFI praktisch bestätigt",app.rescue_catalog())
+        self.assertIn("Import implementiert, Boot-Test offen",app.rescue_catalog())
 
     def test_clonezilla_requires_hash(self):
         with patch.object(app,"validate_boot_network") as validate:
