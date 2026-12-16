@@ -216,6 +216,30 @@ class AppTests(unittest.TestCase):
         self.assertIn("kernel systemrescue-0123456789abcdef-vmlinuz quiet || exit",menu)
         self.assertIn("8 GiB",app.rescue_download_panel({"role":"admin"},"test"))
 
+    def test_rescue_uninstall_and_timeout(self):
+        digest = app.RESCUE_DOWNLOADS["gparted"][4]
+        prefix = "gparted-"+digest[:16]
+        app.boot_root().mkdir()
+        for suffix in ("-vmlinuz","-initrd.img","-filesystem.squashfs"):
+            (app.boot_root()/(prefix+suffix)).write_bytes(b"test")
+        with app.db() as c:
+            c.execute("INSERT INTO boot_entries(title,kernel,initrd,args,enabled) VALUES (?,?,?,?,1)",("GParted Live "+digest[:8],prefix+"-vmlinuz",prefix+"-initrd.img","quiet"))
+        row = app.boot_entries()[0]
+        self.assertIn("GParted Live "+app.RESCUE_DOWNLOADS["gparted"][1],app.boot_menu())
+        with self.assertRaises(ValueError):
+            app.uninstall_rescue(row["id"],"admin")
+        app.set_boot_menu_timeout(30,"admin")
+        self.assertIn("--timeout 30000",app.boot_menu())
+        with self.assertRaises(ValueError):
+            app.set_boot_menu_timeout(0,"admin")
+        app.toggle_boot_entry(row["id"],0,"admin")
+        app.add_boot_entry("Shared kernel",prefix+"-vmlinuz","","quiet","admin")
+        app.uninstall_rescue(row["id"],"admin")
+        self.assertTrue((app.boot_root()/(prefix+"-vmlinuz")).exists())
+        self.assertTrue((app.boot_root()/(prefix+"-filesystem.squashfs")).exists())
+        self.assertFalse(app.rescue_installed("gparted"))
+        self.assertEqual(len(app.boot_entries()),1)
+
     def test_upload_and_checksum(self):
         import io
         import hashlib

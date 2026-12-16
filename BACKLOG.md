@@ -135,3 +135,9 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 - [x] Clonezilla 3.3.5-7 als fester Download mit offizieller SHA256, RAM-Hinweise, Menügruppen und optionaler GUI-Start implementiert.
 - [ ] Neue Menügruppen, SystemRescue-GUI und Clonezilla-Neudownload praktisch testen.
 - [ ] Vollständige sichere Dateibereinigung und Neuimport; Memtest86+ separat evaluieren; dynamische Versionsauswahl und Signaturprüfung.
+
+## 0.2.15-dev
+- [x] Gruppiertes PXE-Menü vom Nutzer bestätigt.
+- [x] Katalogversionsnamen, Menüwartezeit, Speicherübersicht und explizite Deinstallation inaktiver Rettungsprofile implementiert.
+- [ ] Deinstallation und Neuinstallation praktisch testen; verwaiste Dateien aus älteren Profilentfernungen separat inventarisieren; Crash-Recovery für Löschtransaktionen.
+- [ ] Memtest86+, dynamische Versionserkennung und LINBO-Evaluation.

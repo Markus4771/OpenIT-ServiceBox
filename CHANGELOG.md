@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.15-dev
+- Lesbare Katalogversionsnamen (Zuordnung über Digest), Client-Menüwartezeit 5–120 Sekunden, Speicherübersicht je Profil.
+- Explizite Deinstallation inaktiver verwalteter Profile, referenzierte Dateien bleiben geschützt; bekannte ISO optional nach SHA256-Prüfung. Keine globale automatische Löschung. Praxistest und Crash-Recovery offen.
+- Gruppiertes iPXE-Menü vom Nutzer bestätigt.
+
 ## 0.2.14-dev
 - Clonezilla 3.3.5-7 AMD64 als automatischer Download; SHA256 gemäß https://clonezilla.org/downloads/stable/checksums.php.
 - Kategorisierte iPXE-Einträge, zusätzliche SystemRescue-Grafikoption mit dostartx, RAM-Empfehlungen.

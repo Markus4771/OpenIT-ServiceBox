@@ -791,6 +791,28 @@ def systemrescue_required(kernel):
         return (prefix+"-airootfs.sfs",prefix+"-airootfs.sha512")
     return ()
 
+def rescue_catalog_version(row):
+    for kind,(title,version,name,url,digest) in RESCUE_DOWNLOADS.items():
+        if row["kernel"]==kind+"-"+digest[:16]+"-vmlinuz":
+            return title+" "+version
+    return row["title"]
+
+def boot_menu_timeout():
+    with db() as c:
+        row = c.execute("SELECT value FROM settings WHERE key='pxe_menu_timeout'").fetchone()
+    try:
+        seconds = int(row[0]) if row else 15
+        return seconds if 5<=seconds<=120 else 15
+    except (ValueError,TypeError):
+        return 15
+
+def set_boot_menu_timeout(seconds,actor):
+    if not 5<=seconds<=120:
+        raise ValueError("Wartezeit muss zwischen 5 und 120 Sekunden liegen")
+    with db() as c:
+        c.execute("INSERT INTO settings(key,value) VALUES ('pxe_menu_timeout',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(seconds),))
+    audit(actor,"PXE-Menü Wartezeit geändert",str(seconds))
+
 def boot_menu():
     entries = []
     for row in boot_entries():
@@ -820,10 +842,10 @@ def boot_menu():
             continue
         lines.append("item --gap -- --- "+label+" ---")
         for row in group:
-            lines.append("item entry"+str(row["id"])+" "+row["title"])
+            lines.append("item entry"+str(row["id"])+" "+rescue_catalog_version(row))
             if row["kernel"].startswith("systemrescue-"):
-                lines.append("item gui"+str(row["id"])+" "+row["title"]+" (grafisch)")
-    lines += ["choose --default exit --timeout 15000 selected || exit","goto ${selected}",":exit","exit"]
+                lines.append("item gui"+str(row["id"])+" "+rescue_catalog_version(row)+" (grafisch)")
+    lines += ["choose --default exit --timeout "+str(boot_menu_timeout()*1000)+" selected || exit","goto ${selected}",":exit","exit"]
     for row in entries:
         lines += [":entry"+str(row["id"]),"kernel "+row["kernel"]+" "+row["args"]+" || exit"]
         if row["initrd"]:
@@ -974,6 +996,91 @@ def rescue_download(job,kind,address,actor):
     finally:
         RESCUE_JOB_LOCK.release()
 
+def rescue_asset_names(kernel):
+    match = re.fullmatch(r"(clonezilla|gparted|systemrescue)-[0-9a-f]{16}-vmlinuz",kernel)
+    if not match:
+        raise ValueError("Kein verwaltetes Rettungssystem")
+    prefix = kernel.removesuffix("-vmlinuz")
+    kind = match.group(1)
+    names = (kernel,prefix+"-initrd.img")
+    names += systemrescue_required(kernel) if kind=="systemrescue" else (prefix+"-filesystem.squashfs",)
+    return kind,names
+
+def rescue_storage(row):
+    kind,names = rescue_asset_names(row["kernel"])
+    available = RESCUE_DOWNLOADS.get(kind)
+    if available and row["kernel"]==kind+"-"+available[4][:16]+"-vmlinuz":
+        names += (available[2],)
+    total = 0
+    for name in names:
+        try:
+            total += boot_file(name).stat().st_size
+        except (ValueError,OSError):
+            pass
+    return total
+
+def rescue_file_referenced(name,rows):
+    for row in rows:
+        if name in (row["kernel"],row["initrd"]) or name in row["args"]:
+            return True
+        try:
+            if name in rescue_asset_names(row["kernel"])[1]:
+                return True
+        except ValueError:
+            pass
+    return False
+
+def uninstall_rescue(entry,actor,remove_iso=False):
+    # Only known generated names; never glob or delete arbitrary uploaded files.
+    if not RESCUE_JOB_LOCK.acquire(blocking=False):
+        raise ValueError("Ein Installationsauftrag läuft bereits")
+    moved = []
+    staging = None
+    try:
+        with UPLOAD_LOCK:
+            try:
+                with db() as c:
+                    c.execute("BEGIN IMMEDIATE")
+                    row = c.execute("SELECT * FROM boot_entries WHERE id=?",(entry,)).fetchone()
+                    if not row or row["enabled"]:
+                        raise ValueError("Rettungsprofil fehlt oder ist noch aktiv")
+                    kind,names = rescue_asset_names(row["kernel"])
+                    if row["initrd"]!=names[1]:
+                        raise ValueError("Abweichendes Initrd; Expertenmodus verwenden")
+                    others = c.execute("SELECT * FROM boot_entries WHERE id<>?",(entry,)).fetchall()
+                    available = RESCUE_DOWNLOADS.get(kind)
+                    if remove_iso:
+                        if not available or row["kernel"]!=kind+"-"+available[4][:16]+"-vmlinuz":
+                            raise ValueError("ISO-Zuordnung unbekannt; ISO separat löschen")
+                        iso = available[2]
+                        if (boot_root()/iso).exists():
+                            if boot_checksum(iso)!=available[4]:
+                                raise ValueError("ISO-Prüfsumme abweichend; ISO separat prüfen")
+                            names += (iso,)
+                    staging = Path(tempfile.mkdtemp(prefix=".remove-rescue-",dir=boot_root()))
+                    for name in names:
+                        if rescue_file_referenced(name,others):
+                            continue
+                        path = boot_root()/name
+                        if not path.exists() and not path.is_symlink():
+                            continue
+                        path = boot_file(name)
+                        target = staging/name
+                        path.rename(target)
+                        moved.append((path,target))
+                    c.execute("DELETE FROM boot_entries WHERE id=?",(entry,))
+            except Exception:
+                for path,target in reversed(moved):
+                    target.rename(path)
+                if staging is not None:
+                    staging.rmdir()
+                raise
+            if staging is not None:
+                shutil.rmtree(staging)
+        audit(actor,"Rettungssystem entfernt",str(entry))
+    finally:
+        RESCUE_JOB_LOCK.release()
+
 def rescue_profiles(kind):
     if kind not in ("clonezilla","gparted","systemrescue"):
         return []
@@ -1034,12 +1141,16 @@ def rescue_download_panel(user,token,fragment=False):
         if profiles:
             content += "<p>Installierte Bootprofile: "+str(len(profiles))+"</p>"
         for row in profiles:
-            content += "<p>"+esc(row["title"])+" · "+("PXE aktiv" if row["enabled"] else "PXE inaktiv")+"</p>"
+            content += "<p>"+esc(rescue_catalog_version(row))+" · "+("PXE aktiv" if row["enabled"] else "PXE inaktiv")+" · "+str(round(rescue_storage(row)/1024**3,2))+" GiB (Bootdateien und bekannte ISO)</p>"
             if admin:
                 common = '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="id" value="'+str(row["id"])+'">'
                 content += common+'<input type="hidden" name="operation" value="toggle"><button name="enabled" value="'+str(1-int(row["enabled"]))+'">'+("Deaktivieren" if row["enabled"] else "Aktivieren")+'</button></form>'
                 if not row["enabled"]:
                     content += common+'<input type="hidden" name="operation" value="rescue-remove-profile"><label><input type="checkbox" name="confirm" value="yes" required> Profil entfernen (ISO und Bootdateien bleiben erhalten)</label><button>Profil entfernen</button></form>'
+                    content += common+'<input type="hidden" name="operation" value="rescue-uninstall"><label><input type="checkbox" name="confirm" value="yes" required> PXE-Clients ausgeschaltet; Profil und ungenutzte Bootdateien entfernen</label>'
+                    if available and row["kernel"]==kind+"-"+available[4][:16]+"-vmlinuz":
+                        content += '<label><input type="checkbox" name="remove_iso" value="yes"> Zugehörige geprüfte ISO ebenfalls löschen</label>'
+                    content += '<button'+(" disabled" if busy else "")+'>Deinstallieren</button></form>'
         if available:
             content += "<p>Katalogversion: "+esc(available[1])+" · AMD64</p>"
             if rescue_installed(kind):
@@ -1049,6 +1160,8 @@ def rescue_download_panel(user,token,fragment=False):
         else:
             content += "<p>Manueller Import im Expertenbereich.</p>"
         content += "</div></div>"
+    if admin:
+        content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="rescue-timeout"><label>PXE-Menü Wartezeit (Sekunden) <input type="number" name="seconds" min="5" max="120" value="'+str(boot_menu_timeout())+'" required></label><button>Speichern</button></form>'
     content += '<h3>Installationsaufträge</h3><p><a href="/pxe">Status aktualisieren</a></p>'
     for row in jobs:
         state = row["state"]
@@ -1457,6 +1570,10 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     elif value("operation")=="delete-file" and value("confirm")=="yes":
                         delete_boot_file(value("name"),user["username"])
+                    elif value("operation")=="rescue-timeout":
+                        set_boot_menu_timeout(int(value("seconds")),user["username"])
+                    elif value("operation")=="rescue-uninstall" and value("confirm")=="yes":
+                        uninstall_rescue(int(value("id")),user["username"],value("remove_iso")=="yes")
                     elif value("operation")=="rescue-remove-profile" and value("confirm")=="yes":
                         entry = int(value("id"))
                         if not any(row["id"]==entry for kind in ("clonezilla","gparted","systemrescue") for row in rescue_profiles(kind)):
