@@ -150,3 +150,17 @@ Keine automatische Partitionierung oder Image-Wiederherstellung ohne explizite F
 ## 0.2.16.1-dev
 - [x] USB-SATA/NVMe SMART-Transporterkennung und strukturierte Ergebnisse.
 - [ ] Physische USB-Adapter testen, automatische Memtest-Bereitstellung, Hardware-Dashboard, Diagnosebericht-PDF.
+
+## Virenscanner – USB und PXE-Live (Anforderung 20.12.2026)
+Beide Module sind geplant, nicht implementiert. ClamAV als primäre lokale Engine, FreshClam für Signaturen, YARA optional. Keine Kundendaten in der PXE-Bibliothek oder externen Cloud-Diensten.
+| ID | Status | Priorität | Aufgabe |
+|---|---|---|---|
+| OSB-092 | Offen | Hoch | ClamAV/FreshClam auf Debian 13 AMD64 und ARM64, Signaturstatus, explizite Aktualisierung, Offlinebetrieb |
+| OSB-093 | Offen | Hoch | USB-Datenträgerinventar mit SMART/NVMe-Integration, Partitionen und eindeutiger Geräteidentität; Systemdatenträger ausschließen |
+| OSB-094 | Offen | Hoch | Isolierter lesender Scanworker, Mount-Namespace und dateisystemspezifischer Schreibschutz inkl. Journal-Replay; keine automatische Einbindung, keine Ausführung, kein Löschen; verschlüsselte/hibernierte/nicht unterstützte Volumes melden |
+| OSB-095 | Offen | Hoch | Auftragsverwaltung, Fortschritt anhand belastbarer Zähler, Abbruch, Hot-Unplug, sichere Freigabe, Ressourcenlimits und Scanfehler |
+| OSB-096 | Offen | Hoch | Separates PXE-Live-Virenscanner-Profil auf Basis angepasster SystemRescue- oder Debian-Live-Umgebung; reproduzierbarer Build, geprüfte Artefakte, lokale Signaturen, explizite Zielauswahl, BIOS/UEFI |
+| OSB-097 | Offen | Mittel | Lokale Scanberichte, PDF-Export, Signaturstand, Scanumfang, Treffer, übersprungene Dateien und Fehler; keine Garantie der Schadsoftwarefreiheit |
+| OSB-098 | Offen | Mittel | Optionale YARA-Regeln aus geprüften Quellen; Quarantäne getrennt, nur nach ausdrücklicher Freigabe, niemals standardmäßig |
+| OSB-099 | Offen | Hoch | Tests mit EICAR, sauberen Dateien, USB-HDD/SSD/Stick, USB-NVMe, FAT/exFAT/NTFS/ext4, defekten/verschlüsselten Volumes, Abbruch, Offlinebetrieb; Proxmox USB-Passthrough und Raspberry Pi |
+Referenzen: https://docs.clamav.net/manual/Usage/Scanning.html ; https://docs.clamav.net/manual/Usage/SignatureManagement.html ; https://www.system-rescue.org/scripts/sysrescue-customize/
