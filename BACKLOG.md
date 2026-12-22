@@ -164,3 +164,8 @@ Beide Module sind geplant, nicht implementiert. ClamAV als primäre lokale Engin
 | OSB-098 | Offen | Mittel | Optionale YARA-Regeln aus geprüften Quellen; Quarantäne getrennt, nur nach ausdrücklicher Freigabe, niemals standardmäßig |
 | OSB-099 | Offen | Hoch | Tests mit EICAR, sauberen Dateien, USB-HDD/SSD/Stick, USB-NVMe, FAT/exFAT/NTFS/ext4, defekten/verschlüsselten Volumes, Abbruch, Offlinebetrieb; Proxmox USB-Passthrough und Raspberry Pi |
 Referenzen: https://docs.clamav.net/manual/Usage/Scanning.html ; https://docs.clamav.net/manual/Usage/SignatureManagement.html ; https://www.system-rescue.org/scripts/sysrescue-customize/
+
+## 0.2.16.2-dev
+- [x] Hardware-Dashboard und technische Details.
+- [x] Virenscanner-Grundseite, Signaturdateizeitstempel und FreshClam-Dienstaktionen, USB-Inventar.
+- [ ] Automatische Memtest-Bereitstellung, sichere USB-Scanworker, Signaturaktualitätsprüfung, Live-PXE-Scanner und Praxistests.
