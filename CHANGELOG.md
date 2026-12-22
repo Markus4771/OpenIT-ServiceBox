@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.16.3-dev
+- ClamAV-Prüfbereich mit asynchronen, unprivilegierten Scanaufträgen, Abbruch, Zeit-/Protokolllimit und persistenter Ergebnisanzeige. Kein USB-Mount, keine Löschung, keine Quarantäne; reale Engine-Tests offen.
+- Install/Update versucht optionale AMD64-Memtest-Bootdateien aus APT zu extrahieren; keine Paketinstallation/GRUB-Änderung, fehlende Dateien kein Updateblocker. BIOS/UEFI und ARM64 praktisch offen.
+
 ## 0.2.16.2-dev
 - Hardware-Dashboard mit CPU/RAM/Systemdateisystem-Momentaufnahme und Virtualisierung, technische Details einklappbar.
 - Virenscanner-Seite mit ClamAV-Paket-/Versionsstatus, Signaturdateizeitstempeln, bestehender FreshClam-Dienststeuerung und USB-Inventar. Keine USB-Scanfreigabe, keine automatische Paketinstallation, kein Live-Scanner.
