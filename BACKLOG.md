@@ -174,3 +174,8 @@ Referenzen: https://docs.clamav.net/manual/Usage/Scanning.html ; https://docs.cl
 - [x] Lokaler ClamAV-Prüfbereich, Scanaufträge und Abbruch, Ergebnisprotokoll.
 - [x] Optionale Memtest-APT-Extraktion beim Install/Update.
 - [ ] EICAR/Engine-Praxistest, USB-schreibgeschützter Worker und Live-PXE, Signaturaktualität, echte Memtest-Boots, ARM64.
+
+## 0.2.17-dev
+- [x] EICAR-Erkennung lokal und Webauftrag praktisch bestätigt.
+- [x] Live-Status, Laufzeit, Scan-Zähler, Fundanzeige, leere Prüfbereiche.
+- [ ] Integrierter EICAR-Selbsttest; sichere persistente Fundidentität mit erneuter Prüfung und Prüfsumme, Quarantäne mit Wiederherstellung, explizite Löschfreigabe, Kontrollscan und Bereinigungsbericht für lokale/USB/PXE-Scans. Keine allgemeine Dateireparatur durch ClamAV.
