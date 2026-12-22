@@ -461,6 +461,26 @@ def antivirus_job_state(job,state,message,finished=None):
     with db() as c:
         c.execute("UPDATE antivirus_jobs SET state=?,message=?,finished=? WHERE id=?",(state,message[-24000:],finished,job))
 
+def antivirus_summary(message):
+    result = {}
+    for key,label in (("files","Scanned files"),("infected","Infected files"),("errors","Total errors"),("signatures","Known viruses")):
+        match = re.search(r"(?m)^\s*"+label+r":\s*(\d+)\s*$",message)
+        if match:
+            result[key] = int(match.group(1))
+    return result
+
+def antivirus_final_state(code,message):
+    summary = antivirus_summary(message)
+    if code not in (0,1) or summary.get("errors",0)>0:
+        return "error"
+    if code==1:
+        return "infected"
+    if summary.get("files")==0:
+        return "empty"
+    if summary.get("files") is None or summary.get("infected")!=0:
+        return "error"
+    return "done"
+
 def antivirus_scan(job,actor,inbox):
     global AV_PROCESS
     state,message = "error","Scan nicht abgeschlossen"
@@ -486,9 +506,7 @@ def antivirus_scan(job,actor,inbox):
                 output.seek(max(0,output.seek(0,os.SEEK_END)-24000))
                 message = output.read(24000).decode("utf-8",errors="replace")
                 # Even exit 0 is not a guarantee of absence of malware.
-                state = {0:"done",1:"infected"}.get(code,"error")
-                if re.search(r"(?im)^\s*(?:Total errors|Errors)\s*:\s*[1-9]",message):
-                    state = "error"
+                state = antivirus_final_state(code,message)
                 if AV_CANCEL.is_set():
                     state = "cancelled"
                 message = "Exitcode: "+str(code)+"\n"+message
@@ -518,21 +536,61 @@ def start_antivirus_scan(actor):
         AV_LOCK.release()
         raise
 
-def antivirus_jobs_html(user,token):
-    content = "<section><h2>Lokaler Prüfbereich – ClamAV</h2><p>Nur separat bereitgestellte Dateien in "+esc(STATE/"scan-inbox")+". Kein USB-Mount, keine Löschung oder Quarantäne. Scanumfang und Ausschlüsse beachten; keine Garantie der Schadsoftwarefreiheit.</p>"
+ANTIVIRUS_STATUS_JS = """
+let avPending = false;
+async function refreshAntivirus() {
+    const panel = document.getElementById('antivirus-status');
+    if (!panel || avPending || panel.contains(document.activeElement)) return;
+    avPending = true;
+    try {
+        const response = await fetch('/antivirus-status', {cache:'no-store'});
+        if (!response.ok || response.redirected) return;
+        const html = await response.text();
+        if (panel.contains(document.activeElement)) return;
+        const opened = new Set(Array.from(panel.querySelectorAll('details[open]')).map(x=>x.id));
+        if (panel.innerHTML !== html) {
+            panel.innerHTML = html;
+            panel.querySelectorAll('details').forEach(x=>{if(opened.has(x.id)) x.open=true;});
+        }
+    } catch (error) {
+        // Keep the last known state; manual refresh remains available.
+    } finally { avPending = false; }
+}
+setInterval(refreshAntivirus, 2000);
+"""
+
+def antivirus_jobs_html(user,token,fragment=False):
+    content = "<h2>Lokaler Prüfbereich – ClamAV</h2><p>Nur separat bereitgestellte Dateien in "+esc(STATE/"scan-inbox")+". Kein USB-Mount, keine Löschung oder Quarantäne. Scanumfang und Ausschlüsse beachten; keine Garantie der Schadsoftwarefreiheit.</p>"
     if user["role"]=="admin":
         action = "cancel" if AV_LOCK.locked() else "scan"
         content += '<form method="post" action="/antivirus">'+hidden_csrf(token)+'<button name="action" value="'+action+'">'+("Abbrechen" if action=="cancel" else "Prüfbereich scannen")+'</button></form>'
     content += '<p><a href="/antivirus">Status aktualisieren</a></p>'
     with db() as c:
         rows = c.execute("SELECT * FROM antivirus_jobs ORDER BY id DESC LIMIT 20").fetchall()
-    for row in rows:
+    for index,row in enumerate(rows):
         state = row["state"]
+        summary = antivirus_summary(row["message"])
         if state=="running" and not AV_LOCK.locked():
             state = "error"
-        label = {"running":"Scan läuft","done":"Keine gemeldeten Funde","infected":"Funde gemeldet","error":"Fehler / unterbrochen","cancelled":"Abgebrochen"}.get(state,state)
-        content += "<details><summary>Auftrag "+str(row["id"])+" · "+esc(label)+" · "+esc(time.strftime("%d.%m.%Y %H:%M",time.localtime(row["created"])))+"</summary><pre>"+esc(row["message"])+"</pre></details>"
-    return content+"</section>"
+        if state=="done" and summary.get("files")==0:
+            state = "empty"
+        label = {"running":"Scan läuft","done":"Keine gemeldeten Funde","infected":"Funde gemeldet","error":"Fehler / unterbrochen","cancelled":"Abgebrochen","empty":"Keine Dateien geprüft"}.get(state,state)
+        color = {"infected":"#a61b29","done":"#166534","empty":"#92400e","error":"#a61b29"}.get(state,"#334155")
+        elapsed = max(0,(row["finished"] or int(time.time()))-row["created"])
+        content += '<article style="border-top:1px solid #dce4ec;padding:12px 0"><strong style="color:'+color+'">Auftrag '+str(row["id"])+" · "+esc(label)+"</strong><p>"+esc(time.strftime("%d.%m.%Y %H:%M",time.localtime(row["created"])))+" · Laufzeit: "+str(elapsed)+" s</p>"
+        if state=="running":
+            content += "<progress></progress><p>Scanner arbeitet; Gesamtfortschritt noch nicht messbar.</p>"
+        else:
+            metrics = [("Geprüfte Dateien",summary.get("files","Unbekannt")),("Gemeldete Funde",summary.get("infected","Unbekannt")),("Gemeldete Fehler",summary.get("errors","Nicht angegeben"))]
+            content += '<div class="metrics">'+''.join(metric_card(title,value) for title,value in metrics)+'</div>'
+        findings = [line for line in row["message"].splitlines() if line.endswith(" FOUND")]
+        if findings:
+            content += "<h3>Gemeldete Funde (aus gespeichertem Protokoll)</h3>"+table([("Datei / Signatur",)]+[(line,) for line in findings[:100]])
+            content += "<p>Nur Anzeige; Protokoll kann gekürzt sein. Keine Bereinigungsfreigabe.</p>"
+        content += '<details id="av-job-'+str(row["id"])+'"><summary>Technisches Scanprotokoll</summary><pre>'+esc(row["message"])+"</pre></details></article>"
+    if fragment:
+        return content
+    return '<section><div id="antivirus-status">'+content+'</div><script src="/antivirus-status.js" defer></script></section>'
 
 def antivirus_page(user,token):
     content = "<h1>Virenscanner</h1><section><h2>ClamAV und Signaturen</h2>"+table(antivirus_status())+"<p>Dateizeitstempel sind kein Nachweis aktueller Signaturen. Nach Einrichtung sind lokale Scans auch offline möglich.</p>"
@@ -1634,6 +1692,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.login_page()
             else:
                 self.redirect("/login")
+            return
+        if path=="/antivirus-status.js":
+            self.respond(200,ANTIVIRUS_STATUS_JS.encode(),"application/javascript; charset=utf-8")
+            return
+        if path=="/antivirus-status":
+            self.respond(200,antivirus_jobs_html(user,token,fragment=True).encode(),"text/html; charset=utf-8")
             return
         if path=="/rescue-status.js":
             self.respond(200,RESCUE_STATUS_JS.encode(),"application/javascript; charset=utf-8")
