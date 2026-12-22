@@ -376,11 +376,43 @@ def smart_result_html(result):
             rows.append((labels[attr["id"]],attr.get("raw",{}).get("string","Unbekannt")))
     return table(rows)+"<details><summary>Technische Diagnoseausgabe</summary><pre>"+esc(result.get("message",""))+"</pre></details>"
 
+def memory_metrics():
+    try:
+        values = {line.split(":")[0]:int(line.split()[1])*1024 for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith(("MemTotal:","MemAvailable:"))}
+        total = values["MemTotal"]
+        used = max(0,min(total,total-values["MemAvailable"]))
+        return used,total
+    except (OSError,ValueError,KeyError,IndexError):
+        return None
+
+def metric_card(label,value,detail="",percent=None):
+    content = '<div class="metric">'+esc(label)+'<strong>'+esc(value)+'</strong><small>'+esc(detail)+'</small>'
+    if percent is not None:
+        content += '<progress max="100" value="'+str(max(0,min(100,percent)))+'"></progress>'
+    return content+"</div>"
+
+def hardware_dashboard():
+    cpu = cpu_usage()
+    mem = memory_metrics()
+    disk = shutil.disk_usage("/")
+    cards = metric_card("CPU-Auslastung",str(cpu)+" %" if cpu is not None else "Nicht verfügbar",str(os.cpu_count() or "?")+" logische CPUs · Kurzzeitmessung",cpu)
+    if mem and mem[1]>0:
+        used,total = mem
+        pct = round(100*used/total,1)
+        cards += metric_card("Arbeitsspeicher",str(pct)+" %",f"{used/1024**3:.1f} von {total/1024**3:.1f} GiB",pct)
+    else:
+        cards += metric_card("Arbeitsspeicher","Nicht verfügbar")
+    pct = round(100*disk.used/disk.total,1) if disk.total else 0
+    cards += metric_card("Systemdateisystem",str(pct)+" %",f"{disk.free/1024**3:.1f} GiB verfügbar",pct)
+    details = dict(os_details())
+    cards += metric_card("Virtualisierung",details.get("Virtualisierung","Unbekannt"),details.get("Hardwaremodell",""))
+    return '<div class="metrics">'+cards+'</div><p>Momentaufnahme beim Seitenaufruf. In virtuellen Maschinen sind physische Sensoren und SMART-Daten des Hosts gegebenenfalls nicht sichtbar.</p>'
+
 def hardware_page(user,token):
-    content = "<h1>Hardwarediagnose</h1><section><h2>ServiceBox – Hardware</h2>"+table(os_details())+"</section>"
+    content = "<h1>Hardwarediagnose</h1>"+hardware_dashboard()+"<section><h2>ServiceBox – Hardware</h2>"+table(os_details())+"</section>"
     for title,command in (("CPU",["/usr/bin/lscpu"]),("Arbeitsspeicher",["/usr/bin/free","-h"]),("Temperaturen",["/usr/bin/sensors"])):
         result = read_command(command)
-        content += "<section><h2>"+title+"</h2><pre>"+esc(result.stdout[:16000] if result and result.returncode==0 else "Nicht verfügbar; Werkzeug oder Sensor fehlt.")+"</pre></section>"
+        content += "<section><details><summary>"+title+" – technische Details</summary><pre>"+esc(result.stdout[:16000] if result and result.returncode==0 else "Nicht verfügbar; Werkzeug oder Sensor fehlt.")+"</pre></details></section>"
     disks = block_devices()
     inventory = hardware_disk_inventory()
     if inventory:
@@ -399,6 +431,30 @@ def hardware_page(user,token):
                     content += '<form method="post" action="/hardware">'+hidden_csrf(token)+'<input type="hidden" name="target" value="'+esc(name)+'"><button name="action" value="'+action+'">'+esc(name+" – "+label)+'</button></form>'
     content += "</section><section><h2>Kundenhardware per PXE</h2><p>Memtest86+ prüft den Arbeitsspeicher des gestarteten Clients. SystemRescue bietet weitere lokale Diagnosewerkzeuge.</p><a href='/pxe'>PXE-Bootverwaltung</a></section>"
     return content
+
+def antivirus_status():
+    packages = installed_packages() or {}
+    result = read_command(["/usr/bin/clamscan","--version"],timeout=10)
+    version = result.stdout.strip() if result and result.returncode==0 else "Nicht verfügbar"
+    rows = [("ClamAV",packages.get("clamav","Nicht installiert")),("FreshClam",packages.get("clamav-freshclam","Nicht installiert")),("Scanner / Datenbankversion",version)]
+    for name in ("main.cvd","main.cld","daily.cvd","daily.cld","bytecode.cvd","bytecode.cld"):
+        try:
+            modified = Path("/var/lib/clamav",name).stat().st_mtime
+            rows.append((name+" – Datei geändert",time.strftime("%d.%m.%Y %H:%M",time.localtime(modified))))
+        except OSError:
+            pass
+    return rows
+
+def antivirus_page(user,token):
+    content = "<h1>Virenscanner</h1><section><h2>ClamAV und Signaturen</h2>"+table(antivirus_status())+"<p>Dateizeitstempel sind kein Nachweis aktueller Signaturen. Nach Einrichtung sind lokale Scans auch offline möglich.</p>"
+    content += "<p>Einrichtung auf der Serverkonsole: <code>sudo apt install clamav clamav-freshclam</code></p>"
+    if user["role"]=="admin":
+        for action,label in (("start","FreshClam starten"),("restart","FreshClam neu starten"),("stop","FreshClam stoppen")):
+            content += '<form method="post" action="/service-action">'+hidden_csrf(token)+'<input type="hidden" name="unit" value="clamav-freshclam.service"><button name="action" value="'+action+'">'+label+'</button></form>'
+    content += "</section><section><h2>USB-Datenträger</h2><p>Inventar beim Seitenaufruf. Kein automatischer Mount und noch kein Scan von Kundendatenträgern.</p>"
+    inventory = [r for r in hardware_disk_inventory() if r.get("tran")=="usb"]
+    content += table([("Gerät","Modell","Seriennummer","Kapazität")]+[(r.get("name",""),r.get("model") or "Unbekannt",r.get("serial") or "Unbekannt",str(round(int(r.get("size") or 0)/1024**3,2))+" GiB") for r in inventory]) if inventory else "<p>Keine USB-Datenträger erkannt.</p>"
+    return content+"</section><section><h2>Live-Virenscanner über PXE</h2><p>Geplant. Noch keine bootfähige Scanner-Umgebung.</p></section>"
 
 def system_page(user, token=""):
     cpu = cpu_usage()
@@ -1422,7 +1478,7 @@ button{background:#225899;color:white;cursor:pointer}label{display:block;margin:
 def page(title, content, user=None, csrf=""):
     nav = "<nav><strong>OpenIT-ServiceBox</strong>"
     if user:
-        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a><a href="/hardware">Hardwarediagnose</a><a href="/software">Software</a><a href="/pxe">PXE-Boot</a>'
+        nav += '<a href="/">Dashboard</a><a href="/network">Netzwerk</a><a href="/modules">Module</a><a href="/system">System</a><a href="/hardware">Hardwarediagnose</a><a href="/antivirus">Virenscanner</a><a href="/software">Software</a><a href="/pxe">PXE-Boot</a>'
         if user["role"]=="admin":
             nav += '<a href="/users">Benutzer</a><a href="/logs">Aktivitätsprotokoll</a>'
         nav += '<span>'+esc(user["username"])+'</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="'+esc(csrf)+'"><button>Abmelden</button></form>'
@@ -1515,6 +1571,8 @@ class Handler(BaseHTTPRequestHandler):
             content = software_page(user,token)
         elif path=="/pxe":
             content = pxe_page(user,token)
+        elif path=="/antivirus":
+            content = antivirus_page(user,token)
         elif path=="/hardware":
             content = hardware_page(user,token)
         elif path=="/system":
