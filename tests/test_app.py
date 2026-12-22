@@ -278,6 +278,22 @@ class AppTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.antivirus_inbox()
 
+    def test_antivirus_summary_and_states(self):
+        empty = "Scanned files: 0\nInfected files: 0\n"
+        clean = "Scanned files: 2\nInfected files: 0\n"
+        found = "/sample: Eicar-Test-Signature FOUND\nScanned files: 1\nInfected files: 1\n"
+        self.assertEqual(app.antivirus_final_state(0,empty),"empty")
+        self.assertEqual(app.antivirus_final_state(0,clean),"done")
+        self.assertEqual(app.antivirus_final_state(1,found),"infected")
+        self.assertEqual(app.antivirus_final_state(0,""),"error")
+        self.assertEqual(app.antivirus_final_state(0,clean+"Total errors: 1\n"),"error")
+        self.assertEqual(app.antivirus_final_state(2,clean),"error")
+        with app.db() as c:
+            c.execute("INSERT INTO antivirus_jobs(created,actor,state,message) VALUES (0,'admin','done',?)",(empty,))
+        self.assertIn("Keine Dateien geprüft",app.antivirus_jobs_html({"role":"admin"},"test"))
+        self.assertIn("antivirus-status.js",app.antivirus_jobs_html({"role":"admin"},"test"))
+        self.assertNotIn("<script",app.antivirus_jobs_html({"role":"admin"},"test",fragment=True))
+
     def test_antivirus_missing_engine(self):
         with patch.object(app.os,"access",return_value=False):
             with self.assertRaises(ValueError):
