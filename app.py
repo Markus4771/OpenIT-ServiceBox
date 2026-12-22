@@ -77,6 +77,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS network_roles (interface TEXT PRIMARY KEY, mac TEXT NOT NULL, role TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS module_preferences (name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
         CREATE TABLE IF NOT EXISTS rescue_jobs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, received INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS antivirus_jobs (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, state TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', finished INTEGER);
         CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
         """)
         for row in c.execute("SELECT id,kernel,initrd,args FROM boot_entries WHERE title LIKE 'Clonezilla Live %'").fetchall():
@@ -445,6 +446,94 @@ def antivirus_status():
             pass
     return rows
 
+AV_LOCK = threading.Lock()
+AV_PROCESS = None
+AV_CANCEL = threading.Event()
+
+def antivirus_inbox():
+    path = STATE/"scan-inbox"
+    path.mkdir(mode=0o700,exist_ok=True)
+    if path.is_symlink() or not path.is_dir() or path.resolve().parent!=STATE.resolve():
+        raise ValueError("Prüfbereich ungültig")
+    return path
+
+def antivirus_job_state(job,state,message,finished=None):
+    with db() as c:
+        c.execute("UPDATE antivirus_jobs SET state=?,message=?,finished=? WHERE id=?",(state,message[-24000:],finished,job))
+
+def antivirus_scan(job,actor,inbox):
+    global AV_PROCESS
+    state,message = "error","Scan nicht abgeschlossen"
+    try:
+        # Fixed path, unprivileged user, no removal/move/copy, no symlink traversal.
+        # Limit the retained output, rather than buffering arbitrary scanner output in RAM.
+        with tempfile.TemporaryFile(mode="w+b") as output:
+            AV_PROCESS = subprocess.Popen(["/usr/bin/clamscan","--recursive=yes","--follow-dir-symlinks=0","--follow-file-symlinks=0","--cross-fs=no","--infected","--stdout",str(inbox)],stdout=output,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,env={"PATH":"/usr/bin:/bin","LANG":"C","LC_ALL":"C"})
+            started = time.monotonic()
+            while AV_PROCESS.poll() is None:
+                if AV_CANCEL.wait(0.5) or time.monotonic()-started>7200 or output.seek(0,os.SEEK_END)>8*1024**2:
+                    AV_PROCESS.terminate()
+                    try:
+                        AV_PROCESS.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        AV_PROCESS.kill()
+                        AV_PROCESS.wait()
+                    state = "cancelled" if AV_CANCEL.is_set() else "error"
+                    message = "Abgebrochen" if state=="cancelled" else "Zeit- oder Protokolllimit erreicht"
+                    break
+            else:
+                code = AV_PROCESS.returncode
+                output.seek(max(0,output.seek(0,os.SEEK_END)-24000))
+                message = output.read(24000).decode("utf-8",errors="replace")
+                # Even exit 0 is not a guarantee of absence of malware.
+                state = {0:"done",1:"infected"}.get(code,"error")
+                if re.search(r"(?im)^\s*(?:Total errors|Errors)\s*:\s*[1-9]",message):
+                    state = "error"
+                if AV_CANCEL.is_set():
+                    state = "cancelled"
+                message = "Exitcode: "+str(code)+"\n"+message
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        message = str(exc)
+    finally:
+        AV_PROCESS = None
+        try:
+            antivirus_job_state(job,state,message,int(time.time()))
+            audit(actor,"Virenscan "+state,str(job))
+        finally:
+            AV_LOCK.release()
+
+def start_antivirus_scan(actor):
+    inbox = antivirus_inbox()
+    if not os.access("/usr/bin/clamscan",os.X_OK):
+        raise ValueError("ClamAV nicht installiert")
+    if not AV_LOCK.acquire(blocking=False):
+        raise ValueError("Ein Virenscan läuft bereits")
+    try:
+        AV_CANCEL.clear()
+        with db() as c:
+            c.execute("UPDATE antivirus_jobs SET state='error',message='Dienstunterbrechung',finished=? WHERE state='running'",(int(time.time()),))
+            job = c.execute("INSERT INTO antivirus_jobs(created,actor,state) VALUES (?,?,'running')",(int(time.time()),actor)).lastrowid
+        threading.Thread(target=antivirus_scan,args=(job,actor,inbox),daemon=True).start()
+    except Exception:
+        AV_LOCK.release()
+        raise
+
+def antivirus_jobs_html(user,token):
+    content = "<section><h2>Lokaler Prüfbereich – ClamAV</h2><p>Nur separat bereitgestellte Dateien in "+esc(STATE/"scan-inbox")+". Kein USB-Mount, keine Löschung oder Quarantäne. Scanumfang und Ausschlüsse beachten; keine Garantie der Schadsoftwarefreiheit.</p>"
+    if user["role"]=="admin":
+        action = "cancel" if AV_LOCK.locked() else "scan"
+        content += '<form method="post" action="/antivirus">'+hidden_csrf(token)+'<button name="action" value="'+action+'">'+("Abbrechen" if action=="cancel" else "Prüfbereich scannen")+'</button></form>'
+    content += '<p><a href="/antivirus">Status aktualisieren</a></p>'
+    with db() as c:
+        rows = c.execute("SELECT * FROM antivirus_jobs ORDER BY id DESC LIMIT 20").fetchall()
+    for row in rows:
+        state = row["state"]
+        if state=="running" and not AV_LOCK.locked():
+            state = "error"
+        label = {"running":"Scan läuft","done":"Keine gemeldeten Funde","infected":"Funde gemeldet","error":"Fehler / unterbrochen","cancelled":"Abgebrochen"}.get(state,state)
+        content += "<details><summary>Auftrag "+str(row["id"])+" · "+esc(label)+" · "+esc(time.strftime("%d.%m.%Y %H:%M",time.localtime(row["created"])))+"</summary><pre>"+esc(row["message"])+"</pre></details>"
+    return content+"</section>"
+
 def antivirus_page(user,token):
     content = "<h1>Virenscanner</h1><section><h2>ClamAV und Signaturen</h2>"+table(antivirus_status())+"<p>Dateizeitstempel sind kein Nachweis aktueller Signaturen. Nach Einrichtung sind lokale Scans auch offline möglich.</p>"
     content += "<p>Einrichtung auf der Serverkonsole: <code>sudo apt install clamav clamav-freshclam</code></p>"
@@ -454,7 +543,7 @@ def antivirus_page(user,token):
     content += "</section><section><h2>USB-Datenträger</h2><p>Inventar beim Seitenaufruf. Kein automatischer Mount und noch kein Scan von Kundendatenträgern.</p>"
     inventory = [r for r in hardware_disk_inventory() if r.get("tran")=="usb"]
     content += table([("Gerät","Modell","Seriennummer","Kapazität")]+[(r.get("name",""),r.get("model") or "Unbekannt",r.get("serial") or "Unbekannt",str(round(int(r.get("size") or 0)/1024**3,2))+" GiB") for r in inventory]) if inventory else "<p>Keine USB-Datenträger erkannt.</p>"
-    return content+"</section><section><h2>Live-Virenscanner über PXE</h2><p>Geplant. Noch keine bootfähige Scanner-Umgebung.</p></section>"
+    return content+"</section>"+antivirus_jobs_html(user,token)+"<section><h2>Live-Virenscanner über PXE</h2><p>Geplant. Noch keine bootfähige Scanner-Umgebung.</p></section>"
 
 def system_page(user, token=""):
     cpu = cpu_usage()
@@ -952,7 +1041,7 @@ def memtest_panel(user,token):
     if user["role"]=="admin":
         if files or memtest_enabled():
             content += '<form method="post" action="/pxe">'+hidden_csrf(token)+'<input type="hidden" name="operation" value="memtest-toggle"><button name="enabled" value="'+str(int(not memtest_enabled()))+'">'+("Deaktivieren" if memtest_enabled() else "Aktivieren")+'</button></form>'
-        content += "<p>Bootdateien über das Debian-Paket vorbereiten: siehe README. Keine automatische Änderung am lokalen GRUB.</p>"
+        content += "<p>Install/Update versucht die Bootdateien aus dem Debian-APT-Paket zu extrahieren, ohne das Paket zu installieren oder GRUB zu ändern. Fehlende Dateien: siehe README.</p>"
     return content+"</section>"
 
 def boot_menu():
@@ -1642,14 +1731,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             token = new_session(username)
             self.redirect("/",(("Set-Cookie","osb_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800"),("Set-Cookie","osb_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")))
-        elif self.path in ("/modules","/users","/network","/software","/service-action","/pxe","/hardware"):
+        elif self.path in ("/modules","/users","/network","/software","/service-action","/pxe","/hardware","/antivirus"):
             token = self.cookie("osb_session")
             user = session_user(token)
             if not user or user["role"]!="admin" or not hmac.compare_digest(token_hash(token),value("csrf")):
                 self.respond(403,b"Forbidden","text/plain")
                 return
             try:
-                if self.path=="/hardware":
+                if self.path=="/antivirus":
+                    if value("action")=="scan":
+                        start_antivirus_scan(user["username"])
+                    elif value("action")=="cancel" and AV_LOCK.locked():
+                        AV_CANCEL.set()
+                    else:
+                        raise ValueError("Ungültige Scanaktion")
+                elif self.path=="/hardware":
                     action,target = value("action"),value("target")
                     if action not in ("smart-read","nvme-read"):
                         raise ValueError("Nicht freigegeben")
