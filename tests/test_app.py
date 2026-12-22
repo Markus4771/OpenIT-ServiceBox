@@ -256,6 +256,14 @@ class AppTests(unittest.TestCase):
         app.set_memtest(0,"admin")
         self.assertNotIn("item memtest",app.boot_menu())
 
+    def test_hardware_dashboard_and_antivirus(self):
+        with patch.object(app,"cpu_usage",return_value=25), patch.object(app,"memory_metrics",return_value=(1024**3,4*1024**3)):
+            self.assertIn('value="25"',app.hardware_dashboard())
+        with patch.object(app,"antivirus_status",return_value=[("ClamAV","Test")]), patch.object(app,"hardware_disk_inventory",return_value=[{"name":"sdb","tran":"usb","size":1024**3}]):
+            self.assertIn("sdb",app.antivirus_page({"role":"admin"},"test"))
+            self.assertIn("FreshClam starten",app.antivirus_page({"role":"admin"},"test"))
+            self.assertNotIn("FreshClam starten",app.antivirus_page({"role":"technician"},"test"))
+
     def test_hardware_page(self):
         with patch.object(app,"read_command",return_value=None), patch.object(app,"block_devices",return_value=[("sda","disk","10 GiB","","")]):
             self.assertIn("SMART lesen",app.hardware_page({"role":"admin"},"test"))
