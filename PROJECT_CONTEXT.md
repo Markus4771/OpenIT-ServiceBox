@@ -9,3 +9,5 @@ Integrationsstrategie: bestehende Werkzeuge bevorzugen, eigene Software auf Orch
 0.2.16.1-dev: USB-SMART mit scan-open und fester Typ-Allowlist, strukturierte Auswertung, USB-Inventar. Physische Tests offen; Hardware-Dashboard und Memtest-Automatisierung noch offen.
 
 0.2.16.2-dev: Hardware-Dashboard und Virenscanner-Grundseite mit ClamAV/FreshClam-Status und USB-Inventar; echte USB-Scans und PXE-Live-Scanner weiterhin offen.
+
+0.2.16.3-dev: ClamAV-Scanaufträge für festen lokalen scan-inbox-Prüfbereich, Abbruch und Ergebnisprotokoll; direkte USB-Mounts/PXE-Live offen. Optionale Memtest-APT-Extraktion bei Install/Update, keine GRUB-Änderung. Praxistests offen.
