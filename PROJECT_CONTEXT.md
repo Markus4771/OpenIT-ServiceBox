@@ -7,3 +7,5 @@ Stand: 0.2.16-dev. Clonezilla BIOS/UEFI, GParted Installation/PXE, SystemRescue-
 Integrationsstrategie: bestehende Werkzeuge bevorzugen, eigene Software auf Orchestrierung, Weboberfläche, sichere Ausführung, Berichte und Kundenprofile konzentrieren. Siehe INTEGRATIONS.md. Keine Fremdkomponente gilt ohne Test und Lizenzprüfung als integriert.
 
 0.2.16.1-dev: USB-SMART mit scan-open und fester Typ-Allowlist, strukturierte Auswertung, USB-Inventar. Physische Tests offen; Hardware-Dashboard und Memtest-Automatisierung noch offen.
+
+0.2.16.2-dev: Hardware-Dashboard und Virenscanner-Grundseite mit ClamAV/FreshClam-Status und USB-Inventar; echte USB-Scans und PXE-Live-Scanner weiterhin offen.
