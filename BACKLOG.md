@@ -169,3 +169,8 @@ Referenzen: https://docs.clamav.net/manual/Usage/Scanning.html ; https://docs.cl
 - [x] Hardware-Dashboard und technische Details.
 - [x] Virenscanner-Grundseite, Signaturdateizeitstempel und FreshClam-Dienstaktionen, USB-Inventar.
 - [ ] Automatische Memtest-Bereitstellung, sichere USB-Scanworker, Signaturaktualitätsprüfung, Live-PXE-Scanner und Praxistests.
+
+## 0.2.16.3-dev
+- [x] Lokaler ClamAV-Prüfbereich, Scanaufträge und Abbruch, Ergebnisprotokoll.
+- [x] Optionale Memtest-APT-Extraktion beim Install/Update.
+- [ ] EICAR/Engine-Praxistest, USB-schreibgeschützter Worker und Live-PXE, Signaturaktualität, echte Memtest-Boots, ARM64.
