@@ -264,6 +264,25 @@ class AppTests(unittest.TestCase):
             self.assertIn("FreshClam starten",app.antivirus_page({"role":"admin"},"test"))
             self.assertNotIn("FreshClam starten",app.antivirus_page({"role":"technician"},"test"))
 
+    def test_antivirus_inbox_and_job_display(self):
+        inbox = app.antivirus_inbox()
+        self.assertEqual(inbox,app.STATE/"scan-inbox")
+        with app.db() as c:
+            c.execute("INSERT INTO antivirus_jobs(created,actor,state,message) VALUES (0,'admin','infected','<sample>')")
+        page = app.antivirus_jobs_html({"role":"admin"},"test")
+        self.assertIn("Funde gemeldet",page)
+        self.assertIn("&lt;sample&gt;",page)
+        self.assertNotIn("Prüfbereich scannen",app.antivirus_jobs_html({"role":"technician"},"test"))
+        inbox.rmdir()
+        inbox.symlink_to("/tmp",target_is_directory=True)
+        with self.assertRaises(ValueError):
+            app.antivirus_inbox()
+
+    def test_antivirus_missing_engine(self):
+        with patch.object(app.os,"access",return_value=False):
+            with self.assertRaises(ValueError):
+                app.start_antivirus_scan("admin")
+
     def test_hardware_page(self):
         with patch.object(app,"read_command",return_value=None), patch.object(app,"block_devices",return_value=[("sda","disk","10 GiB","","")]):
             self.assertIn("SMART lesen",app.hardware_page({"role":"admin"},"test"))
