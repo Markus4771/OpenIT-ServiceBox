@@ -1,4 +1,9 @@
 # Changelog
+## 0.2.17-dev
+- ClamAV-EICAR-Erkennung per Konsole und Webauftrag vom Nutzer bestätigt.
+- Authentifizierter Live-Status alle zwei Sekunden, Laufzeit, echte Abschlusszähler, Fundprotokoll, farbliche Statusanzeige und Unterscheidung leerer Scans. Keine erfundenen Fortschrittsprozente.
+- Fundanzeige ist noch keine sichere Dateireferenz für Bereinigung. Integrierter Selbsttest, USB-Mount, Quarantäne und Live-PXE weiterhin offen.
+
 ## 0.2.16.3-dev
 - ClamAV-Prüfbereich mit asynchronen, unprivilegierten Scanaufträgen, Abbruch, Zeit-/Protokolllimit und persistenter Ergebnisanzeige. Kein USB-Mount, keine Löschung, keine Quarantäne; reale Engine-Tests offen.
 - Install/Update versucht optionale AMD64-Memtest-Bootdateien aus APT zu extrahieren; keine Paketinstallation/GRUB-Änderung, fehlende Dateien kein Updateblocker. BIOS/UEFI und ARM64 praktisch offen.
