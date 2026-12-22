@@ -1,4 +1,8 @@
 # Changelog
+## 0.2.16.2-dev
+- Hardware-Dashboard mit CPU/RAM/Systemdateisystem-Momentaufnahme und Virtualisierung, technische Details einklappbar.
+- Virenscanner-Seite mit ClamAV-Paket-/Versionsstatus, Signaturdateizeitstempeln, bestehender FreshClam-Dienststeuerung und USB-Inventar. Keine USB-Scanfreigabe, keine automatische Paketinstallation, kein Live-Scanner.
+
 ## 0.2.16.1-dev
 - USB-Datenträgerinventar mit Anschluss, Modell und Seriennummer; SMART-Transporterkennung über scan-open mit enger Typ-Allowlist; strukturierte SMART/NVMe-Werte und Rohdetails. Physische Adaptertests offen. USB-Abfrage kann schlafende Geräte aufwecken.
 
